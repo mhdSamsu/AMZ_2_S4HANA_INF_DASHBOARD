@@ -1,0 +1,55 @@
+{
+  "xsappname": "OTC_I011_AMZ_Transactions_Enricher",
+  "tenant-mode": "dedicated",
+  "scopes": [
+    {
+      "name": "$XSAPPNAME.AmazonTransactions.Read",
+      "description": "Read Amazon transactions enriched with shipping address (PII)"
+    },
+    {
+      "name": "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read",
+      "description": "Find Amazon Shipment/Refund rows missing in S/4HANA (drives S/4 OData reads)"
+    }
+  ],
+  "authorities": [
+    "$XSAPPNAME.AmazonTransactions.Read",
+    "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read"
+  ],
+  "attributes": [],
+  "role-templates": [
+    {
+      "name": "AmazonTransactionsReader",
+      "description": "Can invoke listTransactionsWithShippingAddress",
+      "scope-references": [
+        "$XSAPPNAME.AmazonTransactions.Read"
+      ]
+    },
+    {
+      "name": "AmazonTransactionsS4Reconciler",
+      "description": "Can invoke listMissingTransactionsWithShippingAddress (S/4 reconciliation)",
+      "scope-references": [
+        "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read"
+      ]
+    }
+  ],
+  "role-collections": [
+    {
+      "name": "AmazonTransactionsReaders",
+      "description": "Business users allowed to read enriched Amazon transactions",
+      "role-template-references": [
+        "$XSAPPNAME.AmazonTransactionsReader"
+      ]
+    },
+    {
+      "name": "AmazonTransactionsS4Reconcilers",
+      "description": "Integration accounts allowed to run S/4 missing-transaction catch-up",
+      "role-template-references": [
+        "$XSAPPNAME.AmazonTransactionsS4Reconciler"
+      ]
+    }
+  ],
+  "authorities-inheritance": false,
+  "oauth2-configuration": {
+    "credential-types": ["binding-secret", "x509"]
+  }
+}

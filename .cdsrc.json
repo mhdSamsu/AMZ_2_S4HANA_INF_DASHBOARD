@@ -1,0 +1,22 @@
+{
+  "requires": {
+    "auth": {
+      "[development]": {
+        "kind": "mocked",
+        "users": {
+          "alice": {
+            "password": "alice",
+            "roles": [
+              "AmazonTransactions.Read",
+              "AmazonTransactions.S4Reconcile.Read"
+            ]
+          },
+          "bob": {
+            "password": "bob",
+            "roles": []
+          }
+        }
+      }
+    }
+  }
+}
