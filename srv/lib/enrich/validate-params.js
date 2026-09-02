@@ -22,6 +22,10 @@ import {
 const TRANSACTION_STATUSES = new Set(['DEFERRED', 'RELEASED']);
 const RELATED_IDENTIFIER_NAMES = new Set(['ORDER_ID', 'FINANCIAL_EVENT_GROUP_ID']);
 const MAX_RANGE_DAYS = 180;
+const MAX_TRANSACTION_TYPES = 50;
+const TOKEN_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+/** Amazon accountType can be a display name, e.g. "Standard Orders". */
+const ACCOUNT_TYPE_PATTERN = /^[A-Za-z][A-Za-z0-9 _-]{0,80}$/;
 
 /**
  * @param {object} params
@@ -36,6 +40,9 @@ export function validateListTransactionsParams(params = {}, options = {}) {
     transactionStatus,
     relatedIdentifierName,
     relatedIdentifierValue,
+    transactionType,
+    transactionTypes,
+    accountType,
     addressSource,
     responseDetail
   } = params;
@@ -108,6 +115,10 @@ export function validateListTransactionsParams(params = {}, options = {}) {
     );
   }
 
+  const transactionTypeFilter = transactionTypes ?? transactionType;
+  const transactionTypesNormalized = normalizeTransactionTypeFilter(transactionTypeFilter);
+  const accountTypeFilter = normalizeAccountTypeFilter(accountType);
+
   return {
     // Amazon listTransactions expects UTC instants
     postedAfter: after ? after.toISOString() : undefined,
@@ -116,9 +127,92 @@ export function validateListTransactionsParams(params = {}, options = {}) {
     transactionStatus: transactionStatus || undefined,
     relatedIdentifierName: relatedIdentifierName || undefined,
     relatedIdentifierValue: relatedIdentifierValue || undefined,
+    transactionTypes: transactionTypesNormalized,
+    accountType: accountTypeFilter,
     addressSource: normalizeAddressSource(addressSource),
     responseDetail: normalizeResponseDetail(responseDetail)
   };
+}
+
+/**
+ * transactionType filter. Default All (null) when omitted, empty, or All/*.
+ * Accepts OData collection, a single string, or comma-separated values.
+ * @param {unknown} value
+ * @returns {string[]|null} uppercase types, or null for All
+ */
+export function normalizeTransactionTypeFilter(value) {
+  const tokens = collectFilterTokens(value);
+  if (tokens.length === 0) {
+    return null;
+  }
+  if (tokens.length > MAX_TRANSACTION_TYPES) {
+    throw validationError(
+      `transactionType accepts at most ${MAX_TRANSACTION_TYPES} values.`
+    );
+  }
+  if (tokens.some((token) => token === 'ALL' || token === '*')) {
+    if (tokens.length > 1) {
+      throw validationError("transactionType 'All' cannot be combined with other types.");
+    }
+    return null;
+  }
+  for (const token of tokens) {
+    if (!TOKEN_PATTERN.test(token)) {
+      throw validationError(`transactionType '${token}' looks invalid.`);
+    }
+  }
+  return [...new Set(tokens)];
+}
+
+/**
+ * accountType filter. Default All (null) when omitted, empty, or All/*.
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+export function normalizeAccountTypeFilter(value) {
+  const tokens = collectFilterTokens(value);
+  if (tokens.length === 0) {
+    return null;
+  }
+  if (tokens.length > 1) {
+    throw validationError('accountType accepts a single value (or All).');
+  }
+  const token = tokens[0];
+  if (token === 'ALL' || token === '*') {
+    return null;
+  }
+  if (!ACCOUNT_TYPE_PATTERN.test(token)) {
+    throw validationError('accountType format looks invalid.');
+  }
+  return token;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {string[]} uppercase non-empty tokens
+ */
+function collectFilterTokens(value) {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  const chunks = Array.isArray(value) ? value : [value];
+  const tokens = [];
+  for (const chunk of chunks) {
+    if (chunk === undefined || chunk === null) {
+      continue;
+    }
+    const text = String(chunk).trim();
+    if (!text) {
+      continue;
+    }
+    for (const part of text.split(',')) {
+      const token = part.trim().toUpperCase();
+      if (token) {
+        tokens.push(token);
+      }
+    }
+  }
+  return tokens;
 }
 
 function parseIsoDate(value, field, timeZone) {

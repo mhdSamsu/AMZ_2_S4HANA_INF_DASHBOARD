@@ -10,7 +10,7 @@ describe('jsonToXml', () => {
     const xml = jsonToXml(
       {
         deferred: {
-          summary: { total: 1, ShipmentCount: 1 },
+          summary: { total: 3, ShipmentCount: 1, RefundCount: 0, ServiceFeeCount: 2 },
           transactions: [{ transactionId: 'tx-1', transactionType: 'Shipment' }]
         }
       },
@@ -20,6 +20,7 @@ describe('jsonToXml', () => {
     assert.match(xml, /^<\?xml version="1.0" encoding="UTF-8"\?>/);
     assert.match(xml, /<ListTransactionsResult>/);
     assert.match(xml, /<ShipmentCount>1<\/ShipmentCount>/);
+    assert.match(xml, /<ServiceFeeCount>2<\/ServiceFeeCount>/);
     assert.match(xml, /<transactionId>tx-1<\/transactionId>/);
   });
 

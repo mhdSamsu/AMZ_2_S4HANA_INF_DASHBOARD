@@ -10,8 +10,8 @@
  *   Transaction-level breakdowns are omitted. Always adds shippingAddress.
  * - full — spread the entire Finances transaction object + shippingAddress
  *
- * Also: ORDER_ID extraction, SHIPMENT/REFUND filter helpers, DEFERRED/RELEASED
- * partition, and group summaries for the OData response.
+ * Also: ORDER_ID extraction, SHIPMENT/REFUND helpers (S/4 missing-tx match),
+ * DEFERRED/RELEASED partition, and group summaries for the OData response.
  */
 
 import { formatTimestamp } from './timezone.js';
@@ -111,6 +111,46 @@ export function isShipmentOrRefund(transaction) {
 }
 
 /**
+ * In-memory keep predicate for optional transactionType / accountType filters.
+ * Returns null when both filters are All (no extra filtering).
+ * @param {{ transactionTypes?: string[]|null, accountType?: string|null }} [filters]
+ * @returns {((tx: object) => boolean)|null}
+ */
+export function createTransactionKeepFilter(filters = {}) {
+  const typeSet =
+    Array.isArray(filters.transactionTypes) && filters.transactionTypes.length > 0
+      ? new Set(filters.transactionTypes.map((type) => String(type).toUpperCase()))
+      : null;
+  const account = filters.accountType
+    ? String(filters.accountType).trim().toUpperCase()
+    : '';
+  const accountFilter = account && account !== 'ALL' && account !== '*' ? account : null;
+
+  if (!typeSet && !accountFilter) {
+    return null;
+  }
+
+  return function keepTransaction(tx) {
+    if (typeSet) {
+      const type = String(tx?.transactionType || '').toUpperCase();
+      if (!typeSet.has(type)) {
+        return false;
+      }
+    }
+    if (accountFilter) {
+      const actual =
+        tx?.sellingPartnerMetadata?.accountType ??
+        tx?.sellingPartnerMetadata?.AccountType ??
+        '';
+      if (String(actual).toUpperCase() !== accountFilter) {
+        return false;
+      }
+    }
+    return true;
+  };
+}
+
+/**
  * Currently deferred (funds not yet released).
  */
 export function isDeferredTransaction(transaction) {
@@ -149,24 +189,51 @@ export function partitionByTransactionStatus(transactions) {
 }
 
 /**
+ * Summary field for a Finances transactionType (Shipment → ShipmentCount).
+ * SHIPMENT / REFUND are canonicalized so mixed case still hits the existing fields.
+ * @param {unknown} transactionType
+ * @returns {string}
+ */
+export function transactionTypeCountKey(transactionType) {
+  const raw = String(transactionType ?? '').trim();
+  if (!raw) {
+    return 'UnknownCount';
+  }
+  const upper = raw.toUpperCase();
+  if (upper === 'SHIPMENT') {
+    return 'ShipmentCount';
+  }
+  if (upper === 'REFUND') {
+    return 'RefundCount';
+  }
+
+  const pascal = raw
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+  return `${pascal || 'Unknown'}Count`;
+}
+
+/**
  * Build deferred/released group payload with type and address stats.
+ * Always includes ShipmentCount and RefundCount (0 when none). Other Finances
+ * types get a `{Type}Count` field when at least one row is present.
  * @param {object[]} transactions
  * @param {{ postedAfter?: string, postedBefore?: string, transactionStatus?: string }} [period]
  */
 export function summarizeTransactionGroup(transactions, period = {}) {
   const list = transactions || [];
-  let ShipmentCount = 0;
-  let RefundCount = 0;
+  const typeCounts = {
+    ShipmentCount: 0,
+    RefundCount: 0
+  };
   let unavailableAddresses = 0;
   let Error = 0;
 
   for (const tx of list) {
-    const type = String(tx?.transactionType || '').toUpperCase();
-    if (type === 'SHIPMENT') {
-      ShipmentCount += 1;
-    } else if (type === 'REFUND') {
-      RefundCount += 1;
-    }
+    const key = transactionTypeCountKey(tx?.transactionType);
+    typeCounts[key] = (typeCounts[key] || 0) + 1;
 
     const addressStatus = tx?.shippingAddress?.shippingAddressStatus;
     if (addressStatus === 'UNAVAILABLE') {
@@ -176,14 +243,21 @@ export function summarizeTransactionGroup(transactions, period = {}) {
     }
   }
 
+  const extraTypeCounts = Object.fromEntries(
+    Object.entries(typeCounts)
+      .filter(([key]) => key !== 'ShipmentCount' && key !== 'RefundCount')
+      .sort(([a], [b]) => a.localeCompare(b))
+  );
+
   return {
     transactions: list,
     summary: {
       PostedAfter: period.postedAfter ?? null,
       PostedBefore: period.postedBefore ?? null,
       transactionStatus: period.transactionStatus ?? null,
-      ShipmentCount,
-      RefundCount,
+      ShipmentCount: typeCounts.ShipmentCount,
+      RefundCount: typeCounts.RefundCount,
+      ...extraTypeCounts,
       unavailableAddresses,
       Error,
       total: list.length

@@ -13,7 +13,9 @@ import {
   isShipmentOrRefund,
   isDeferredTransaction,
   partitionByTransactionStatus,
-  summarizeTransactionGroup
+  summarizeTransactionGroup,
+  transactionTypeCountKey,
+  createTransactionKeepFilter
 } from '../srv/lib/enrich/enrich-transactions.js';
 
 describe('validateListTransactionsParams', () => {
@@ -130,6 +132,85 @@ describe('validateListTransactionsParams', () => {
       /responseDetail must be one of/
     );
   });
+
+  it('defaults transactionType and accountType to All', () => {
+    const result = validateListTransactionsParams({
+      postedAfter: '2026-01-01T00:00:00Z'
+    });
+    assert.equal(result.transactionTypes, null);
+    assert.equal(result.accountType, null);
+  });
+
+  it('accepts transactionType as a list', () => {
+    const result = validateListTransactionsParams({
+      postedAfter: '2026-01-01T00:00:00Z',
+      transactionType: ['Shipment', 'Refund', 'ServiceFee']
+    });
+    assert.deepEqual(result.transactionTypes, ['SHIPMENT', 'REFUND', 'SERVICEFEE']);
+  });
+
+  it('accepts comma-separated transactionType', () => {
+    const result = validateListTransactionsParams({
+      postedAfter: '2026-01-01T00:00:00Z',
+      transactionType: 'Shipment, Refund'
+    });
+    assert.deepEqual(result.transactionTypes, ['SHIPMENT', 'REFUND']);
+  });
+
+  it('accepts a single OData string transactionType', () => {
+    const result = validateListTransactionsParams({
+      postedAfter: '2026-01-01T00:00:00Z',
+      transactionType: 'FBAInventoryReimbursement'
+    });
+    assert.deepEqual(result.transactionTypes, ['FBAINVENTORYREIMBURSEMENT']);
+  });
+
+  it('accepts OData param name transactionTypes', () => {
+    const result = validateListTransactionsParams({
+      postedAfter: '2026-01-01T00:00:00Z',
+      transactionTypes: 'FBAInventoryReimbursement'
+    });
+    assert.deepEqual(result.transactionTypes, ['FBAINVENTORYREIMBURSEMENT']);
+  });
+
+  it('treats transactionType All as no filter', () => {
+    const result = validateListTransactionsParams({
+      postedAfter: '2026-01-01T00:00:00Z',
+      transactionType: 'All'
+    });
+    assert.equal(result.transactionTypes, null);
+  });
+
+  it('rejects All combined with other transaction types', () => {
+    assert.throws(
+      () =>
+        validateListTransactionsParams({
+          postedAfter: '2026-01-01T00:00:00Z',
+          transactionType: ['All', 'Shipment']
+        }),
+      /cannot be combined/
+    );
+  });
+
+  it('accepts accountType and treats All as no filter', () => {
+    const filtered = validateListTransactionsParams({
+      postedAfter: '2026-01-01T00:00:00Z',
+      accountType: 'STANDARD'
+    });
+    assert.equal(filtered.accountType, 'STANDARD');
+
+    const spaced = validateListTransactionsParams({
+      postedAfter: '2026-01-01T00:00:00Z',
+      accountType: 'Standard Orders'
+    });
+    assert.equal(spaced.accountType, 'STANDARD ORDERS');
+
+    const all = validateListTransactionsParams({
+      postedAfter: '2026-01-01T00:00:00Z',
+      accountType: 'All'
+    });
+    assert.equal(all.accountType, null);
+  });
 });
 
 describe('log sanitizers', () => {
@@ -202,6 +283,55 @@ describe('enrichTransactions', () => {
     assert.equal(enriched.shippingAddress.shippingAddressStatus, 'NOT_APPLICABLE');
     assert.equal(enriched.shippingAddress.orderId, null);
     assert.equal(extractAmazonOrderId({ relatedIdentifiers: [] }), null);
+  });
+
+  it('resolves address for non-Shipment types that have ORDER_ID', () => {
+    const [enriched] = enrichTransactions(
+      [
+        {
+          transactionId: 'tx-fee',
+          transactionType: 'ServiceFee',
+          relatedIdentifiers: [
+            { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-0000000-1111111' }
+          ]
+        }
+      ],
+      new Map([
+        [
+          '111-0000000-1111111',
+          {
+            status: 'RESOLVED',
+            address: { city: 'Austin', stateOrRegion: 'TX', countryCode: 'US' }
+          }
+        ]
+      ])
+    );
+    assert.equal(enriched.transactionType, 'ServiceFee');
+    assert.equal(enriched.shippingAddress.shippingAddressStatus, 'RESOLVED');
+    assert.equal(enriched.shippingAddress.city, 'Austin');
+  });
+
+  it('does not use the address map when ORDER_ID is missing', () => {
+    const [enriched] = enrichTransactions(
+      [
+        {
+          transactionId: 'tx-adj',
+          transactionType: 'Adjustment',
+          relatedIdentifiers: []
+        }
+      ],
+      new Map([
+        [
+          '111-0000000-1111111',
+          {
+            status: 'RESOLVED',
+            address: { city: 'Austin', countryCode: 'US' }
+          }
+        ]
+      ])
+    );
+    assert.equal(enriched.shippingAddress.shippingAddressStatus, 'NOT_APPLICABLE');
+    assert.equal(enriched.shippingAddress.city, null);
   });
 
   it('preserves all Finances transaction fields', () => {
@@ -337,6 +467,65 @@ describe('isShipmentOrRefund', () => {
   });
 });
 
+describe('createTransactionKeepFilter', () => {
+  const rows = [
+    {
+      transactionType: 'Shipment',
+      sellingPartnerMetadata: { accountType: 'STANDARD' }
+    },
+    {
+      transactionType: 'ServiceFee',
+      sellingPartnerMetadata: { accountType: 'STANDARD' }
+    },
+    {
+      transactionType: 'Refund',
+      sellingPartnerMetadata: { accountType: 'INVOICED' }
+    }
+  ];
+
+  it('returns null when filters are All', () => {
+    assert.equal(createTransactionKeepFilter({}), null);
+    assert.equal(createTransactionKeepFilter({ transactionTypes: null, accountType: null }), null);
+  });
+
+  it('filters by transactionType list', () => {
+    const keep = createTransactionKeepFilter({ transactionTypes: ['SHIPMENT', 'REFUND'] });
+    assert.deepEqual(
+      rows.filter(keep).map((tx) => tx.transactionType),
+      ['Shipment', 'Refund']
+    );
+  });
+
+  it('filters by accountType including spaced names', () => {
+    const keep = createTransactionKeepFilter({ accountType: 'STANDARD ORDERS' });
+    const rows = [
+      {
+        transactionType: 'Shipment',
+        sellingPartnerMetadata: { accountType: 'Standard Orders' }
+      },
+      {
+        transactionType: 'Refund',
+        sellingPartnerMetadata: { accountType: 'INVOICED' }
+      }
+    ];
+    assert.deepEqual(
+      rows.filter(keep).map((tx) => tx.transactionType),
+      ['Shipment']
+    );
+  });
+
+  it('applies transactionType and accountType together', () => {
+    const keep = createTransactionKeepFilter({
+      transactionTypes: ['REFUND', 'SERVICEFEE'],
+      accountType: 'INVOICED'
+    });
+    assert.deepEqual(
+      rows.filter(keep).map((tx) => tx.transactionType),
+      ['Refund']
+    );
+  });
+});
+
 describe('partitionByTransactionStatus', () => {
   it('treats only DEFERRED as deferred', () => {
     assert.equal(isDeferredTransaction({ transactionStatus: 'DEFERRED' }), true);
@@ -361,6 +550,16 @@ describe('partitionByTransactionStatus', () => {
       released.map((t) => t.transactionId),
       ['r1', 'r3']
     );
+  });
+});
+
+describe('transactionTypeCountKey', () => {
+  it('canonicalizes shipment and refund field names', () => {
+    assert.equal(transactionTypeCountKey('Shipment'), 'ShipmentCount');
+    assert.equal(transactionTypeCountKey('SHIPMENT'), 'ShipmentCount');
+    assert.equal(transactionTypeCountKey('refund'), 'RefundCount');
+    assert.equal(transactionTypeCountKey('ServiceFee'), 'ServiceFeeCount');
+    assert.equal(transactionTypeCountKey(''), 'UnknownCount');
   });
 });
 
@@ -413,6 +612,25 @@ describe('summarizeTransactionGroup', () => {
     });
     assert.equal(group.summary.total, 0);
     assert.equal(group.summary.transactionStatus, 'RELEASED');
+    assert.equal(group.summary.ShipmentCount, 0);
+    assert.equal(group.summary.RefundCount, 0);
+    assert.equal(group.summary.ServiceFeeCount, undefined);
+  });
+
+  it('adds a Count field for every Finances transaction type', () => {
+    const group = summarizeTransactionGroup([
+      { transactionType: 'Shipment' },
+      { transactionType: 'ServiceFee' },
+      { transactionType: 'ServiceFee' },
+      { transactionType: 'Adjustment' },
+      { transactionType: 'Refund' }
+    ]);
+
+    assert.equal(group.summary.ShipmentCount, 1);
+    assert.equal(group.summary.RefundCount, 1);
+    assert.equal(group.summary.ServiceFeeCount, 2);
+    assert.equal(group.summary.AdjustmentCount, 1);
+    assert.equal(group.summary.total, 5);
   });
 });
 
@@ -507,6 +725,32 @@ describe('FinancesApi.listAllTransactions', () => {
     assert.equal(result.nextToken, null);
     assert.deepEqual(calls, [null, 'page-2', 'page-3']);
     assert.equal(result.financesTransactionsSeen, 3);
+  });
+
+  it('keeps all Finances types when keepTransaction is omitted', async () => {
+    const { FinancesApi } = await import('../srv/lib/amazon/finances-api.js');
+    const client = {
+      async get() {
+        return {
+          payload: {
+            transactions: [
+              { transactionId: 'ship', transactionType: 'Shipment' },
+              { transactionId: 'fee', transactionType: 'ServiceFee' },
+              { transactionId: 'adj', transactionType: 'Adjustment' },
+              { transactionId: 'ref', transactionType: 'Refund' }
+            ]
+          }
+        };
+      }
+    };
+    const result = await new FinancesApi(client).listAllTransactions({
+      postedAfter: '2026-01-01T00:00:00Z'
+    });
+    assert.deepEqual(
+      result.transactions.map((t) => t.transactionId),
+      ['ship', 'fee', 'adj', 'ref']
+    );
+    assert.equal(result.financesTransactionsSeen, 4);
   });
 
   it('filters while paging when keepTransaction is provided', async () => {
