@@ -6,8 +6,9 @@ import { normalizeApiPath } from './api-path.js';
  * Finances API v2024-06-19 — listTransactions with nextToken paging.
  *
  * listAllTransactions walks pages until nextToken is exhausted or maxPages
- * is hit. Optional keepTransaction predicate filters each page in-memory
- * (enricher keeps SHIPMENT/REFUND only so other types never reach address lookup).
+ * is hit. Optional keepTransaction predicate filters each page in-memory.
+ * The enricher keeps all Finances types; address lookup is skipped later for
+ * rows without ORDER_ID.
  */
 const DEFAULT_MAX_PAGES = 500;
 const DEFAULT_FINANCES_TRANSACTIONS_PATH = '/finances/2024-06-19/transactions';
@@ -64,7 +65,7 @@ export class FinancesApi {
   /**
    * Page through nextToken until exhausted (or maxPages is reached).
    * Optional keepTransaction drops non-matching rows while paging so
-   * ServiceFee / Adjustment / etc. never accumulate in memory.
+   * callers can still filter in-memory (S/4 missing-tx match uses SHIPMENT/REFUND).
    *
    * @param {object} params
    * @param {{ keepTransaction?: (tx: object) => boolean }} [options]

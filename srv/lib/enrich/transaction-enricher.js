@@ -5,10 +5,11 @@
  *
  * Request pipeline (ops log step names in parentheses):
  *   1. Validate params (addressSource, responseDetail, timezone, …)
- *   2. Finances listTransactions — SHIPMENT/REFUND only ("Pull Transactions")
+ *   2. Finances listTransactions — keep all types unless transactionType /
+ *      accountType filters are set ("Pull Transactions")
  *   3. Optional: S/4 Sales Order + Credit Memo match ("Match S/4")
- *      → keep only rows not yet posted (listMissing… operations)
- *   4. Resolve shipping addresses ("Resolve Address")
+ *      → keep only Shipment/Refund rows not yet posted (listMissing… operations)
+ *   4. Resolve shipping addresses for txs with ORDER_ID ("Resolve Address")
  *      → AddressResolver: getOrder, then one report for misses (default)
  *   5. Merge addresses + project slim|full payload ("Combine Address")
  *   6. Partition DEFERRED vs RELEASED and return ListTransactionsResult
@@ -29,9 +30,9 @@ import { S4SalesOrderApi } from '../s4/s4-sales-order-api.js';
 import { S4CreditMemoApi } from '../s4/s4-credit-memo-api.js';
 import { validateListTransactionsParams } from './validate-params.js';
 import {
+  createTransactionKeepFilter,
   enrichTransactions,
   extractAmazonOrderId,
-  isShipmentOrRefund,
   partitionByTransactionStatus,
   summarizeTransactionGroup
 } from './enrich-transactions.js';
@@ -146,15 +147,19 @@ async function runEnrichment(rawParams, options, { missingOnly }) {
   };
 
   let stepStartMs = Date.now();
+  const keepTransaction = createTransactionKeepFilter({
+    transactionTypes: params.transactionTypes,
+    accountType: params.accountType
+  });
   const {
     transactions,
     financesTransactionsSeen
-  } = await financesApi.listAllTransactions(params, {
-    keepTransaction: isShipmentOrRefund
-  });
+  } = await financesApi.listAllTransactions(params, { keepTransaction });
   logStepCompleted('Pull Transactions', stepStartMs, timeZone, {
     financesTransactions: financesTransactionsSeen,
-    shipmentRefundCount: transactions.length,
+    transactionCount: transactions.length,
+    transactionType: params.transactionTypes || 'ALL',
+    accountType: params.accountType || 'ALL',
     responseDetail: params.responseDetail
   });
 
@@ -182,7 +187,10 @@ async function runEnrichment(rawParams, options, { missingOnly }) {
     logStepCompleted('Match S/4', stepStartMs, timeZone, s4Metrics);
   }
 
-  const orderIds = working.map(extractAmazonOrderId).filter(Boolean);
+  // Address lookup is ORDER_ID-keyed; txs without ORDER_ID stay NOT_APPLICABLE.
+  const orderIds = [
+    ...new Set(working.map(extractAmazonOrderId).filter(Boolean))
+  ];
 
   stepStartMs = Date.now();
   const { addresses: addressByOrderId, metrics } = await addressResolver.resolve(
