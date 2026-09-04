@@ -52,7 +52,7 @@ GET /odata/v4/amazon-transactions/listTransactionsWithShippingAddress(
 - `Accept: application/xml` (or `?$format=xml`) → XML with root **`ListTransactionsResult`** (works with default **`slim`**)  
 - XML conversion is **skipped** only for enrich calls with `responseDetail='full'` (too large), or when `XML_ACCEPT_ENRICH=false`
 
-**Missing / delayed Finances catch-up** (same parameters and response shape). Returns only Shipment / Refund rows that are **not** yet in S/4HANA:
+**Missing / delayed Finances catch-up** (same parameters and response shape). Returns only Shipment / Refund rows that are **not** yet complete in S/4HANA:
 
 ```
 GET /odata/v4/amazon-transactions/listMissingTransactionsWithShippingAddress(
@@ -65,8 +65,10 @@ GET /odata/v4/amazon-transactions/listMissingTransactionsWithShippingAddress(
 
 | Amazon type | Match to S/4 |
 | --- | --- |
-| Shipment | Sales Order Customer Reference (`PurchaseOrderByCustomer`) = `{OrderID}-{ShipmentID}` |
-| Refund | Credit Memo Request: `PurchaseOrderByCustomer` = `REFUND_ID` |
+| **Released Shipment** | 1. Sales Order `PurchaseOrderByCustomer` = `{OrderID}-{ShipmentID}`. No sales order → **keep**. 2. If the sales order exists, SOAP RFC `ZAMAZON_DOCUMENT_POSTING` (`MODE=R`) with `ALLOC_NMBR` = Order ID without dashes and `REF_KEY_3` = `SHIPMENT_ID`. No FI document → **keep**. Document already posted → **drop**. |
+| Other Shipment (e.g. Deferred) | Sales Order Customer Reference only (no payment RFC) |
+| **Released Refund** | 1. Credit Memo Request `PurchaseOrderByCustomer` = `REFUND_ID`. No credit memo → **keep**. 2. If the credit memo exists, SOAP RFC `ZAMAZON_DOCUMENT_POSTING` (`MODE=R`) with `ALLOC_NMBR` = Order ID without dashes and `REF_KEY_3` = compact PostedDate (`2026-09-02T15:52:32-07:00` → `202609021552320700`). No FI document → **keep**. Document already posted → **drop**. |
+| Other Refund (e.g. Deferred) | Credit Memo Request: `PurchaseOrderByCustomer` = `REFUND_ID` |
 
 Requires BTP destination **`S425_ODATA`** (or `S4_DESTINATION`). S/4 OData is called with the **SAP Cloud SDK HTTP client** (Connectivity-aware) using OData V2 **`$batch`**. OnPremise destinations need Cloud Connector + the app’s Connectivity binding.
 
@@ -279,6 +281,8 @@ Example local `destinations` value (single line):
 ```
 
 For refund matching, Cloud SDK `$batch`-reads Credit Memo Requests at `S4_CREDIT_MEMO_PATH` (`A_CreditMemoRequest`), filtering by `PurchaseOrderByCustomer` (`REFUND_ID`).
+
+Released shipment and refund payment lookup calls SOAP RFC `ZAMAZON_DOCUMENT_POSTING` at `/sap/bc/soap/rfc?sap-client={client}` on the same `S425_ODATA` destination (`MODE=R`). `IT_RETURN` `TYPE=S` / `MESSAGE=Document Already posted` (with `MESSAGE_V2` document number) means drop. `TYPE=E` / `MESSAGE=NO Document Available` means keep.
 
 ```bash
 npm test

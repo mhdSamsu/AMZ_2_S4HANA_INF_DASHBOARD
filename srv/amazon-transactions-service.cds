@@ -6,7 +6,8 @@
  * Operations:
  * - listTransactionsWithShippingAddress — all Finances rows; address when ORDER_ID
  * - listMissingTransactionsWithShippingAddress — same shape, but only rows
- *   not yet in S/4 (Sales Order Customer Ref / Credit Memo PurchaseOrderByCustomer)
+ *   not yet in S/4 (Sales Order Customer Ref; Released shipments also need
+ *   ZAMAZON_DOCUMENT_POSTING; Refunds match Credit Memo PurchaseOrderByCustomer)
  *
  * Key request params (beyond Finances listTransactions):
  * - timezone — IANA id for postedDate / process timestamps (default UTC)
@@ -251,8 +252,16 @@ service AmazonTransactionsService @(
    * only transactions that are not yet posted (for delayed Finances catch-up).
    *
    * Match rules:
-   *   Shipment — Customer Reference = OrderID-ShipmentID (Sales Order)
-   *   Refund   — PurchaseOrderByCustomer = REFUND_ID (Credit Memo Request)
+   *   Released Shipment — Sales Order Customer Reference = OrderID-ShipmentID;
+   *     if the sales order exists, ZAMAZON_DOCUMENT_POSTING MODE=R
+   *     (ALLOC_NMBR = Order ID without dashes, REF_KEY_3 = SHIPMENT_ID).
+   *     Keep when sales order or payment document is missing; drop when both exist.
+   *   Other Shipment — Sales Order Customer Reference only.
+   *   Released Refund — Credit Memo PurchaseOrderByCustomer = REFUND_ID;
+   *     if the credit memo exists, ZAMAZON_DOCUMENT_POSTING MODE=R
+   *     (ALLOC_NMBR = Order ID without dashes, REF_KEY_3 = compact PostedDate).
+   *     Keep when credit memo or payment document is missing; drop when both exist.
+   *   Other Refund — Credit Memo PurchaseOrderByCustomer = REFUND_ID only.
    *
    * Requires scope AmazonTransactions.S4Reconcile.Read (S/4 OData via destination).
    */

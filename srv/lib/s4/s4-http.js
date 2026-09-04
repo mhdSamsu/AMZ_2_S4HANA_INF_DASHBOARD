@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * S/4HANA OData via BTP Destination + SAP Cloud SDK HTTP client.
- * Uses OData V2 $batch (multipart GET parts) with CSRF.
- * OnPremise destinations require a bound Connectivity service (Cloud Connector).
+ * S/4HANA via BTP Destination + SAP Cloud SDK HTTP client.
+ * OData V2 $batch (multipart GET parts) with CSRF, plus SOAP RFC POST
+ * for ZAMAZON_DOCUMENT_POSTING. OnPremise destinations need Connectivity.
  */
 import { getDestination } from '@sap-cloud-sdk/connectivity';
 import { executeHttpRequest } from '@sap-cloud-sdk/http-client';
@@ -50,6 +50,70 @@ export async function s4BatchGet(opts) {
     results.push(...parts);
   }
   return results;
+}
+
+/**
+ * POST a SOAP RFC envelope to /sap/bc/soap/rfc (same S/4 destination).
+ *
+ * @param {{
+ *   destinationName: string,
+ *   path?: string,
+ *   body: string,
+ *   soapAction?: string,
+ *   timeoutMs?: number
+ * }} opts
+ * @returns {Promise<string>} response XML
+ */
+export async function s4SoapPost(opts) {
+  const {
+    destinationName,
+    path = '/sap/bc/soap/rfc',
+    body,
+    soapAction,
+    timeoutMs = 120000
+  } = opts;
+
+  const destination = await resolveDestination(destinationName);
+  const sapClient = resolveSapClient(destination);
+  const rfcPath = normalizePath(path);
+  const csrf = await fetchCsrfToken(destination, rfcPath, timeoutMs);
+
+  try {
+    const response = await executeHttpRequest(
+      destination,
+      {
+        method: 'POST',
+        url: rfcPath,
+        data: body,
+        headers: {
+          Accept: 'text/xml',
+          'Content-Type': 'text/xml; charset=utf-8',
+          SOAPAction: soapAction == null || soapAction === '' ? '""' : String(soapAction),
+          ...(sapClient ? { 'sap-client': String(sapClient) } : {}),
+          ...(csrf.token ? { 'x-csrf-token': csrf.token } : {}),
+          ...(csrf.cookie ? { Cookie: csrf.cookie } : {})
+        },
+        timeout: timeoutMs,
+        params: sapClient ? { 'sap-client': String(sapClient) } : undefined
+      },
+      { fetchCsrfToken: false }
+    );
+
+    const status = response.status;
+    if (status < 200 || status >= 300) {
+      const err = new Error(`S/4HANA SOAP RFC HTTP ${status}`);
+      err.code = 'S4_API_ERROR';
+      err.statusCode = status >= 400 && status < 600 ? status : 502;
+      throw err;
+    }
+
+    if (response.data == null) {
+      return '';
+    }
+    return typeof response.data === 'string' ? response.data : String(response.data);
+  } catch (error) {
+    rethrowS4Error(error);
+  }
 }
 
 /**

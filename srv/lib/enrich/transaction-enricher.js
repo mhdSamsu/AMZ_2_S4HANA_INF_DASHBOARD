@@ -8,6 +8,8 @@
  *   2. Finances listTransactions — keep all types unless transactionType /
  *      accountType filters are set ("Pull Transactions")
  *   3. Optional: S/4 Sales Order + Credit Memo match ("Match S/4")
+ *      → Released shipments with a sales order and released refunds with a
+ *        credit memo also call ZAMAZON_DOCUMENT_POSTING
  *      → keep only Shipment/Refund rows not yet posted (listMissing… operations)
  *   4. Resolve shipping addresses for txs with ORDER_ID ("Resolve Address")
  *      → AddressResolver: getOrder, then one report for misses (default)
@@ -28,6 +30,7 @@ import { OrdersReportApi } from '../amazon/orders-report-api.js';
 import { AddressResolver } from '../address/address-resolver.js';
 import { S4SalesOrderApi } from '../s4/s4-sales-order-api.js';
 import { S4CreditMemoApi } from '../s4/s4-credit-memo-api.js';
+import { S4PaymentPostingApi } from '../s4/s4-payment-posting-api.js';
 import { validateListTransactionsParams } from './validate-params.js';
 import {
   createTransactionKeepFilter,
@@ -39,6 +42,7 @@ import {
 import {
   collectShipmentCustomerReferences,
   collectRefundLookupKeys,
+  collectReleasedPaymentLookups,
   filterMissingTransactions
 } from '../s4/s4-sales-order-match.js';
 import { formatTimestamp, resolveTimezone } from './timezone.js';
@@ -81,7 +85,8 @@ function createServices() {
         reportLookaheadMs: reportConfig.lookaheadMs
       }),
       s4SalesOrderApi: new S4SalesOrderApi(s4Config),
-      s4CreditMemoApi: new S4CreditMemoApi(s4Config)
+      s4CreditMemoApi: new S4CreditMemoApi(s4Config),
+      s4PaymentPostingApi: new S4PaymentPostingApi(s4Config)
     };
   });
 }
@@ -115,8 +120,9 @@ export async function listTransactionsWithShippingAddress(rawParams, options = {
 
 /**
  * Same request / response as listTransactionsWithShippingAddress, but only
- * returns Shipment / Refund rows that are not yet posted in S/4HANA
- * (Customer Reference matching rules).
+ * returns Shipment / Refund rows that are not yet posted in S/4HANA.
+ * Released shipments: keep unless a sales order AND payment document exist.
+ * Released refunds: keep unless a credit memo AND payment document exist.
  *
  * @param {object} rawParams
  * @param {{ onMetrics?: (metrics: object) => void }} [options]
@@ -135,6 +141,7 @@ async function runEnrichment(rawParams, options, { missingOnly }) {
     addressResolver,
     s4SalesOrderApi,
     s4CreditMemoApi,
+    s4PaymentPostingApi,
     timezone: configuredTimezone
   } = await getServices();
   const timeZone = resolveRequestTimezone(rawParams || {}, configuredTimezone);
@@ -174,13 +181,28 @@ async function runEnrichment(rawParams, options, { missingOnly }) {
       s4SalesOrderApi.findByCustomerReferences(shipmentRefs),
       s4CreditMemoApi.findByCustomerReferences(refundIds)
     ]);
+    const paymentLookups = collectReleasedPaymentLookups(
+      working,
+      salesOrders,
+      creditMemos,
+      timeZone
+    );
+    const paymentPostedKeys = await s4PaymentPostingApi.findPostedKeys(paymentLookups);
     const beforeCount = working.length;
-    working = filterMissingTransactions(working, salesOrders, creditMemos);
+    working = filterMissingTransactions(
+      working,
+      salesOrders,
+      creditMemos,
+      paymentPostedKeys,
+      timeZone
+    );
     s4Metrics = {
       s4ShipmentRefs: shipmentRefs.length,
       s4RefundRefs: refundIds.length,
       s4SalesOrders: salesOrders.length,
       s4CreditMemos: creditMemos.length,
+      s4PaymentLookups: paymentLookups.length,
+      s4PaymentPosted: paymentPostedKeys.size,
       amzShipmentRefunds: beforeCount,
       missingCount: working.length
     };
