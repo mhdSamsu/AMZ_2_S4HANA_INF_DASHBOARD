@@ -75,6 +75,8 @@ async function handleList(req, operationName, runner) {
       s4RefundRefs: addressMetrics?.s4RefundRefs,
       s4SalesOrders: addressMetrics?.s4SalesOrders,
       s4CreditMemos: addressMetrics?.s4CreditMemos,
+      s4PaymentLookups: addressMetrics?.s4PaymentLookups,
+      s4PaymentPosted: addressMetrics?.s4PaymentPosted,
       missingCount: addressMetrics?.missingCount
     });
 

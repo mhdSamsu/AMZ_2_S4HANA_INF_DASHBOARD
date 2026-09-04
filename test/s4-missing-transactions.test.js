@@ -5,10 +5,23 @@ import assert from 'node:assert/strict';
 import {
   buildShipmentCustomerReference,
   collectRefundLookupKeys,
+  collectReleasedPaymentLookups,
+  collectReleasedShipmentPaymentLookups,
   collectShipmentCustomerReferences,
   filterMissingTransactions,
+  isReleasedShipment,
   isTransactionPostedInS4
 } from '../srv/lib/s4/s4-sales-order-match.js';
+import {
+  amazonOrderIdWithoutDashes,
+  buildPaymentPostingSoapEnvelope,
+  formatPaymentPostedDateKey,
+  isDocumentAlreadyPosted,
+  isDocumentNotAvailable,
+  parsePaymentPostingReturns,
+  paymentLookupKey,
+  S4PaymentPostingApi
+} from '../srv/lib/s4/s4-payment-posting-api.js';
 import {
   buildODataBatchBody,
   parseODataBatchResponse,
@@ -249,6 +262,191 @@ describe('filterMissingTransactions', () => {
     );
   });
 
+  it('keeps a Released shipment when the sales order exists but payment is missing', () => {
+    const released = shipmentTx({
+      transactionId: 'released-no-pay',
+      transactionStatus: 'RELEASED'
+    });
+    const missing = filterMissingTransactions(
+      [released],
+      [{ customerReference: '111-2222222-3333333-X1Y2Z3' }],
+      [],
+      new Set()
+    );
+    assert.deepEqual(
+      missing.map((t) => t.transactionId),
+      ['released-no-pay']
+    );
+  });
+
+  it('drops a Released shipment when sales order and payment document both exist', () => {
+    const released = shipmentTx({
+      transactionId: 'released-paid',
+      transactionStatus: 'RELEASED'
+    });
+    const postedKey = paymentLookupKey(
+      amazonOrderIdWithoutDashes('111-2222222-3333333'),
+      'X1Y2Z3'
+    );
+    const missing = filterMissingTransactions(
+      [released],
+      [{ customerReference: '111-2222222-3333333-X1Y2Z3' }],
+      [],
+      new Set([postedKey])
+    );
+    assert.deepEqual(missing, []);
+  });
+
+  it('keeps a Released shipment when the sales order is missing', () => {
+    const released = shipmentTx({
+      transactionId: 'released-no-so',
+      transactionStatus: 'RELEASED'
+    });
+    const missing = filterMissingTransactions([released], [], [], new Set());
+    assert.deepEqual(
+      missing.map((t) => t.transactionId),
+      ['released-no-so']
+    );
+  });
+
+  it('does not call payment keys for Deferred shipments', () => {
+    assert.equal(isReleasedShipment(shipmentTx({ transactionStatus: 'DEFERRED' })), false);
+    const deferred = shipmentTx({
+      transactionId: 'deferred-so',
+      transactionStatus: 'DEFERRED'
+    });
+    const missing = filterMissingTransactions(
+      [deferred],
+      [{ customerReference: '111-2222222-3333333-X1Y2Z3' }],
+      [],
+      new Set()
+    );
+    assert.deepEqual(missing, []);
+  });
+
+  it('keeps a Released refund when the credit memo exists but payment is missing', () => {
+    const released = refundTx({
+      transactionId: 'released-refund-no-pay',
+      transactionStatus: 'RELEASED',
+      postedDate: '2026-09-02T15:52:32-07:00'
+    });
+    const missing = filterMissingTransactions(
+      [released],
+      [],
+      [{ customerReference: 'amzn1.refund.abc123' }],
+      new Set()
+    );
+    assert.deepEqual(
+      missing.map((t) => t.transactionId),
+      ['released-refund-no-pay']
+    );
+  });
+
+  it('drops a Released refund when credit memo and payment document both exist', () => {
+    const postedDate = '2026-09-02T15:52:32-07:00';
+    const released = refundTx({
+      transactionId: 'released-refund-paid',
+      transactionStatus: 'RELEASED',
+      postedDate
+    });
+    const postedKey = paymentLookupKey(
+      amazonOrderIdWithoutDashes('111-2222222-3333333'),
+      formatPaymentPostedDateKey(postedDate)
+    );
+    const missing = filterMissingTransactions(
+      [released],
+      [],
+      [{ customerReference: 'amzn1.refund.abc123' }],
+      new Set([postedKey])
+    );
+    assert.deepEqual(missing, []);
+  });
+
+  it('keeps a Released refund when the credit memo is missing', () => {
+    const released = refundTx({
+      transactionId: 'released-refund-no-cm',
+      transactionStatus: 'RELEASED',
+      postedDate: '2026-09-02T15:52:32-07:00'
+    });
+    const missing = filterMissingTransactions([released], [], [], new Set());
+    assert.deepEqual(
+      missing.map((t) => t.transactionId),
+      ['released-refund-no-cm']
+    );
+  });
+
+  it('drops a Deferred refund when the credit memo exists (no payment RFC)', () => {
+    const deferred = refundTx({
+      transactionId: 'deferred-refund-cm',
+      transactionStatus: 'DEFERRED',
+      postedDate: '2026-09-02T15:52:32-07:00'
+    });
+    const missing = filterMissingTransactions(
+      [deferred],
+      [],
+      [{ customerReference: 'amzn1.refund.abc123' }],
+      new Set()
+    );
+    assert.deepEqual(missing, []);
+  });
+
+  it('collects RFC lookups for Released refunds that have a credit memo', () => {
+    const lookups = collectReleasedPaymentLookups(
+      [
+        refundTx({
+          transactionStatus: 'RELEASED',
+          postedDate: '2026-09-02T15:52:32-07:00'
+        }),
+        refundTx({
+          transactionId: 'deferred',
+          transactionStatus: 'DEFERRED',
+          postedDate: '2026-09-02T15:52:32-07:00'
+        }),
+        refundTx({
+          transactionId: 'no-cm',
+          transactionStatus: 'RELEASED',
+          postedDate: '2026-09-02T15:52:32-07:00',
+          relatedIdentifiers: [
+            { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '999-0000000-0000000' },
+            { relatedIdentifierName: 'REFUND_ID', relatedIdentifierValue: 'amzn1.refund.other' }
+          ]
+        })
+      ],
+      [],
+      [{ customerReference: 'amzn1.refund.abc123' }]
+    );
+    assert.deepEqual(lookups, [
+      { allocNmbr: '11122222223333333', refKey3: '202609021552320700' }
+    ]);
+  });
+
+  it('collects RFC lookups only for Released shipments that have a sales order', () => {
+    const lookups = collectReleasedShipmentPaymentLookups(
+      [
+        shipmentTx({ transactionStatus: 'RELEASED' }),
+        shipmentTx({
+          transactionStatus: 'DEFERRED',
+          relatedIdentifiers: [
+            { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-0000000-0000000' },
+            { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'DEF' }
+          ]
+        }),
+        shipmentTx({
+          transactionId: 'no-so',
+          transactionStatus: 'RELEASED',
+          relatedIdentifiers: [
+            { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '999-0000000-0000000' },
+            { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'ABC' }
+          ]
+        })
+      ],
+      [{ customerReference: '111-2222222-3333333-X1Y2Z3' }]
+    );
+    assert.deepEqual(lookups, [
+      { allocNmbr: '11122222223333333', refKey3: 'X1Y2Z3' }
+    ]);
+  });
+
   it('collects shipment refs and refund IDs separately', () => {
     const shipmentRefs = collectShipmentCustomerReferences([shipmentTx(), refundTx()]);
     const refundIds = collectRefundLookupKeys([shipmentTx(), refundTx()]);
@@ -357,6 +555,114 @@ describe('S4CreditMemoApi', () => {
     assert.equal(
       filter,
       "PurchaseOrderByCustomer eq 'amzn1.refund.xyz' or PurchaseOrderByCustomer eq 'amzn1.refund.abc'"
+    );
+  });
+});
+
+const SAMPLE_PAYMENT_RFC_RESPONSE = `<?xml version="1.0" encoding="UTF-8"?>
+<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+    <SOAP-ENV:Body>
+        <RFCDEMO:ZAMAZON_DOCUMENT_POSTING.Response xmlns:RFCDEMO="urn:sap-com:document:sap:rfc:functions">
+            <IT_RETURN>
+                <item>
+                    <SERIAL_NUMBER>01</SERIAL_NUMBER>
+                    <TYPE>S</TYPE>
+                    <MESSAGE>Document Already posted</MESSAGE>
+                    <MESSAGE_V2>160000603210002026</MESSAGE_V2>
+                </item>
+                <item>
+                    <SERIAL_NUMBER>02</SERIAL_NUMBER>
+                    <TYPE>E</TYPE>
+                    <MESSAGE>NO Document Available</MESSAGE>
+                    <MESSAGE_V2></MESSAGE_V2>
+                </item>
+            </IT_RETURN>
+        </RFCDEMO:ZAMAZON_DOCUMENT_POSTING.Response>
+    </SOAP-ENV:Body>
+</SOAP-ENV:Envelope>`;
+
+describe('S4PaymentPostingApi', () => {
+  it('compacts PostedDate to REF_KEY_3 YYYYMMDDHHmmssZZZZ', () => {
+    assert.equal(
+      formatPaymentPostedDateKey('2026-09-02T15:52:32-07:00'),
+      '202609021552320700'
+    );
+    assert.equal(
+      formatPaymentPostedDateKey('2026-09-02T22:52:32Z'),
+      '202609022252320000'
+    );
+    assert.equal(
+      formatPaymentPostedDateKey('2026-09-02T22:52:32Z', 'America/Los_Angeles'),
+      '202609021552320700'
+    );
+  });
+
+  it('builds MODE=R SOAP with ALLOC_NMBR without dashes and REF_KEY_3=SHIPMENT_ID', () => {
+    const xml = buildPaymentPostingSoapEnvelope(
+      [
+        {
+          serial: '01',
+          allocNmbr: amazonOrderIdWithoutDashes('111-2222222-3333333'),
+          refKey3: 'X1Y2Z3'
+        }
+      ]
+    );
+    assert.match(xml, /<MODE>R<\/MODE>/);
+    assert.match(xml, /<ALLOC_NMBR>11122222223333333<\/ALLOC_NMBR>/);
+    assert.match(xml, /<REF_KEY_3>X1Y2Z3<\/REF_KEY_3>/);
+    assert.match(xml, /<SERIAL_NUMBER>01<\/SERIAL_NUMBER>/);
+    assert.doesNotMatch(xml, /<GL_ACCOUNT>/);
+    assert.doesNotMatch(xml, /<COMP_CODE>/);
+    assert.doesNotMatch(xml, /<ITEM_TEXT>/);
+  });
+
+  it('parses Document Already posted vs NO Document Available', () => {
+    const returns = parsePaymentPostingReturns(SAMPLE_PAYMENT_RFC_RESPONSE);
+    assert.equal(returns.length, 2);
+    assert.equal(isDocumentAlreadyPosted(returns[0]), true);
+    assert.equal(isDocumentNotAvailable(returns[0]), false);
+    assert.equal(isDocumentAlreadyPosted(returns[1]), false);
+    assert.equal(isDocumentNotAvailable(returns[1]), true);
+  });
+
+  it('maps RFC returns to posted ALLOC_NMBR|REF_KEY_3 keys', async () => {
+    const calls = [];
+    const api = new S4PaymentPostingApi(
+      {
+        destinationName: 'S425_ODATA',
+        paymentRfcPath: '/sap/bc/soap/rfc',
+        paymentRfcFunction: 'ZAMAZON_DOCUMENT_POSTING',
+        paymentRfcBatchSize: 50
+      },
+      {
+        soapPost: async (opts) => {
+          calls.push(opts);
+          return SAMPLE_PAYMENT_RFC_RESPONSE;
+        }
+      }
+    );
+
+    const posted = await api.findPostedKeys([
+      { allocNmbr: '70293512752745867', refKey3: '494100173297301' },
+      { allocNmbr: '70148914401231450', refKey3: '494186603338302' }
+    ]);
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].path, '/sap/bc/soap/rfc');
+    assert.match(calls[0].body, /<ALLOC_NMBR>70293512752745867<\/ALLOC_NMBR>/);
+    assert.deepEqual([...posted], ['70293512752745867|494100173297301']);
+  });
+
+  it('throws on SOAP fault without echoing the body', () => {
+    const xml = `<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+      <SOAP-ENV:Body>
+        <SOAP-ENV:Fault><faultstring>secret dump</faultstring></SOAP-ENV:Fault>
+      </SOAP-ENV:Body>
+    </SOAP-ENV:Envelope>`;
+    assert.throws(
+      () => parsePaymentPostingReturns(xml),
+      (err) =>
+        err.code === 'S4_API_ERROR' && !String(err.message).includes('secret dump')
     );
   });
 });
