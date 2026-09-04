@@ -23,7 +23,13 @@ let cached;
  *   refundCustomerRefField: string,
  *   filterBatchSize: number,
  *   batchMaxRequests: number,
- *   requestTimeoutMs: number
+ *   requestTimeoutMs: number,
+ *   paymentRfcPath: string,
+ *   paymentRfcFunction: string,
+ *   paymentRfcMode: string,
+ *   paymentRfcBatchSize: number,
+ *   paymentItemNoAcc: string,
+ *   paymentRfcSoapAction: string|undefined
  * }>}
  */
 export async function getS4Config() {
@@ -64,7 +70,13 @@ async function loadS4Config() {
     ),
     filterBatchSize: Number(cfg('S4_FILTER_BATCH_SIZE', '50')),
     batchMaxRequests: Number(cfg('S4_BATCH_MAX_REQUESTS', '50')),
-    requestTimeoutMs: Number(cfg('S4_TIMEOUT_MS', '120000'))
+    requestTimeoutMs: Number(cfg('S4_TIMEOUT_MS', '120000')),
+    paymentRfcPath: cfg('S4_PAYMENT_RFC_PATH', '/sap/bc/soap/rfc'),
+    paymentRfcFunction: cfg('S4_PAYMENT_RFC_FUNCTION', 'ZAMAZON_DOCUMENT_POSTING'),
+    paymentRfcMode: cfg('S4_PAYMENT_RFC_MODE', 'R'),
+    paymentRfcBatchSize: Number(cfg('S4_PAYMENT_RFC_BATCH_SIZE', '50')),
+    paymentItemNoAcc: cfg('S4_PAYMENT_ITEMNO_ACC', '0000000001'),
+    paymentRfcSoapAction: cfg('S4_PAYMENT_RFC_SOAP_ACTION', undefined)
   };
 }
 

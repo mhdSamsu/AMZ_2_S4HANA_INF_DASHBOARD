@@ -1,6 +1,6 @@
 # OTC_I011_AMZ_Transactions_Enricher (SAP BTP CAP)
 
-CAP service that calls Amazon SP-API **Finances `listTransactions`**, keeps **Shipment** and **Refund** rows, then attaches **shipping address** (city / stateOrRegion / countryCode) for each transaction’s `ORDER_ID`.
+CAP service that calls Amazon SP-API **Finances `listTransactions`**, keeps **all** transaction types, then attaches **shipping address** (city / stateOrRegion / countryCode) when a transaction has an `ORDER_ID`.
 
 Address enrichment (default: **`orders`**):
 
@@ -32,6 +32,8 @@ GET /odata/v4/amazon-transactions/listTransactionsWithShippingAddress(
   postedAfter='2026-07-29T16:00:00-07:00',
   postedBefore='2026-07-29T16:30:00-07:00',
   marketplaceId='ATVPDKIKX0DER',
+  transactionTypes='Shipment,Refund',
+  accountType='Standard Orders',
   timezone='America/Los_Angeles',
   addressSource='orders',
   responseDetail='slim'
@@ -40,13 +42,17 @@ GET /odata/v4/amazon-transactions/listTransactionsWithShippingAddress(
 
 **`responseDetail`** (default **`slim`**): header fields + **`contexts`** + **`items`** in Finances shape (`description`, `totalAmount`, `relatedIdentifiers`, **`breakdowns`**, **`contexts`**) + `shippingAddress`. Transaction-level `breakdowns` are omitted. Use `responseDetail='full'` for the entire Finances graph. Responses are **gzip**-compressed when the client sends `Accept-Encoding: gzip`.
 
+**`transactionTypes`** (default **All**): optional Finances types to keep after paging. Pass a quoted string — one type or comma-separated (`'Shipment,Refund'`). Named `transactionTypes` (plural) because CAP OData JSON-parses a parameter named `transactionType`. Omit, empty, or `'All'` keeps every type.
+
+**`accountType`** (default **All**): optional `sellingPartnerMetadata.accountType` filter (for example `'Standard Orders'`). Spaces are allowed. Omit or `'All'` keeps every account type.
+
 **Response format**
 
 - Default / `Accept: application/json` → JSON  
 - `Accept: application/xml` (or `?$format=xml`) → XML with root **`ListTransactionsResult`** (works with default **`slim`**)  
 - XML conversion is **skipped** only for enrich calls with `responseDetail='full'` (too large), or when `XML_ACCEPT_ENRICH=false`
 
-**Missing / delayed Finances catch-up** (same parameters and response shape). Returns only Shipment / Refund rows that are **not** yet in S/4HANA:
+**Missing / delayed Finances catch-up** (same parameters and response shape). Returns only Shipment / Refund rows that are **not** yet complete in S/4HANA:
 
 ```
 GET /odata/v4/amazon-transactions/listMissingTransactionsWithShippingAddress(
@@ -59,8 +65,10 @@ GET /odata/v4/amazon-transactions/listMissingTransactionsWithShippingAddress(
 
 | Amazon type | Match to S/4 |
 | --- | --- |
-| Shipment | Sales Order Customer Reference (`PurchaseOrderByCustomer`) = `{OrderID}-{ShipmentID}` |
-| Refund | Credit Memo Request: `PurchaseOrderByCustomer` = `REFUND_ID` |
+| **Released Shipment** | 1. Sales Order `PurchaseOrderByCustomer` = `{OrderID}-{ShipmentID}`. No sales order → **keep**. 2. If the sales order exists, SOAP RFC `ZAMAZON_DOCUMENT_POSTING` (`MODE=R`) with `ALLOC_NMBR` = Order ID without dashes and `REF_KEY_3` = `SHIPMENT_ID`. No FI document → **keep**. Document already posted → **drop**. |
+| Other Shipment (e.g. Deferred) | Sales Order Customer Reference only (no payment RFC) |
+| **Released Refund** | 1. Credit Memo Request `PurchaseOrderByCustomer` = `REFUND_ID`. No credit memo → **keep**. 2. If the credit memo exists, SOAP RFC `ZAMAZON_DOCUMENT_POSTING` (`MODE=R`) with `ALLOC_NMBR` = Order ID without dashes and `REF_KEY_3` = compact PostedDate (`2026-09-02T15:52:32-07:00` → `202609021552320700`). No FI document → **keep**. Document already posted → **drop**. |
+| Other Refund (e.g. Deferred) | Credit Memo Request: `PurchaseOrderByCustomer` = `REFUND_ID` |
 
 Requires BTP destination **`S425_ODATA`** (or `S4_DESTINATION`). S/4 OData is called with the **SAP Cloud SDK HTTP client** (Connectivity-aware) using OData V2 **`$batch`**. OnPremise destinations need Cloud Connector + the app’s Connectivity binding.
 
@@ -72,7 +80,7 @@ Requires BTP destination **`S425_ODATA`** (or `S4_DESTINATION`). S/4 OData is ca
 Query parameters match SP-API `listTransactions`, plus optional `timezone` (IANA id).  
 When `timezone` is omitted, timestamps stay in **UTC** (`...Z`).
 
-**Response shape** — Shipment/Refund rows split by Amazon `transactionStatus`:
+**Response shape** — all Finances rows split by Amazon `transactionStatus`:
 
 ```json
 {
@@ -84,9 +92,10 @@ When `timezone` is omitted, timestamps stay in **UTC** (`...Z`).
       "transactionStatus": "DEFERRED",
       "ShipmentCount": 2,
       "RefundCount": 1,
+      "ServiceFeeCount": 2,
       "unavailableAddresses": 0,
       "Error": 0,
-      "total": 3
+      "total": 5
     }
   },
   "released": {
@@ -116,6 +125,8 @@ When `timezone` is omitted, timestamps stay in **UTC** (`...Z`).
 
 `DEFERRED_RELEASED` is ignored (not returned). Request `transactionStatus` accepts only `DEFERRED` or `RELEASED`.
 
+`ShipmentCount` and `RefundCount` are always present (0 when none). Any other Finances `transactionType` in the bucket adds `{Type}Count` (for example `ServiceFeeCount`, `AdjustmentCount`).
+
 Per-transaction `shippingAddress.shippingAddressStatus`:
 
 | Status | Meaning |
@@ -132,7 +143,7 @@ Per-transaction `shippingAddress.shippingAddressStatus`:
 **Default (`orders`) — optimized:**
 
 ```text
-listTransactions → filter Shipment/Refund → collect ORDER_IDs
+listTransactions → keep all types → collect ORDER_IDs
         ↓
 getOrder (v2026-01-01, includedData=RECIPIENT) per order
   (404 → UNAVAILABLE; empty recipient → UNAVAILABLE; 429/other → ERROR)
@@ -147,7 +158,7 @@ fill only misses from report (skip report entirely when none)
 **Optional (`report`):**
 
 ```text
-listTransactions → filter Shipment/Refund → collect ORDER_IDs
+listTransactions → keep all types → collect ORDER_IDs
         ↓
 ONE createReport (XML by last update) → parse
         ↓
@@ -170,7 +181,7 @@ Each request logs timed stages, then a final summary:
 
 | Log | Meaning |
 | --- | --- |
-| `Pull Transactions completed` | Finances pull + Shipment/Refund filter (`duration` / `elapsedMs`) |
+| `Pull Transactions completed` | Finances pull, all types kept (`duration` / `elapsedMs`) |
 | `Match S/4 completed` | Only for `listMissing…` (S/4 lookup + missing filter) |
 | `Resolve Address completed` | getOrder / report address resolution |
 | `Combine Address completed` | Join addresses onto txs + DEFERRED/RELEASED split |
@@ -270,6 +281,8 @@ Example local `destinations` value (single line):
 ```
 
 For refund matching, Cloud SDK `$batch`-reads Credit Memo Requests at `S4_CREDIT_MEMO_PATH` (`A_CreditMemoRequest`), filtering by `PurchaseOrderByCustomer` (`REFUND_ID`).
+
+Released shipment and refund payment lookup calls SOAP RFC `ZAMAZON_DOCUMENT_POSTING` at `/sap/bc/soap/rfc?sap-client={client}` on the same `S425_ODATA` destination (`MODE=R`). `IT_RETURN` `TYPE=S` / `MESSAGE=Document Already posted` (with `MESSAGE_V2` document number) means drop. `TYPE=E` / `MESSAGE=NO Document Available` means keep.
 
 ```bash
 npm test

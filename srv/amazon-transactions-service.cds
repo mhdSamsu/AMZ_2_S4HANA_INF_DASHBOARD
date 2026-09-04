@@ -4,14 +4,17 @@
  * CAP facade over SP-API Finances listTransactions.
  *
  * Operations:
- * - listTransactionsWithShippingAddress — enrich all Shipment/Refund rows
+ * - listTransactionsWithShippingAddress — all Finances rows; address when ORDER_ID
  * - listMissingTransactionsWithShippingAddress — same shape, but only rows
- *   not yet in S/4 (Sales Order Customer Ref / Credit Memo PurchaseOrderByCustomer)
+ *   not yet in S/4 (Sales Order Customer Ref; Released shipments also need
+ *   ZAMAZON_DOCUMENT_POSTING; Refunds match Credit Memo PurchaseOrderByCustomer)
  *
  * Key request params (beyond Finances listTransactions):
  * - timezone — IANA id for postedDate / process timestamps (default UTC)
  * - addressSource — orders (default: getOrder + one report for misses) | report
  * - responseDetail — slim (default: Finances-shaped items + shippingAddress) | full
+ * - transactionTypes — comma-separated Finances types (default All)
+ * - accountType — sellingPartnerMetadata.accountType (default All)
  *
  * Response: deferred + released groups (by Amazon transactionStatus).
  * Accept: application/xml → ListTransactionsResult (skipped for responseDetail=full).
@@ -144,7 +147,11 @@ service AmazonTransactionsService @(
 
   /**
    * Counts for one deferred/released bucket.
+   * ShipmentCount and RefundCount are always present (0 when none).
+   * Additional `{transactionType}Count` fields are added for every other
+   * Finances type in the group (e.g. ServiceFeeCount, AdjustmentCount).
    */
+  @open
   type TransactionStatusSummary {
     PostedAfter            : String;
     PostedBefore           : String;
@@ -190,6 +197,8 @@ service AmazonTransactionsService @(
 
   /**
    * Combines Finances listTransactions + Reports/Orders shipping address.
+   * Keeps all Finances transaction types. Address lookup runs only when
+   * the row has an ORDER_ID related identifier.
    * Automatically follows Amazon nextToken until all pages are fetched.
    *
    * Example (OData V4):
@@ -205,6 +214,21 @@ service AmazonTransactionsService @(
     transactionStatus      : String,
     relatedIdentifierName  : String,
     relatedIdentifierValue : String,
+    /**
+     * Optional Finances type filter. Default All (every type).
+     * Named transactionTypes (not transactionType) so CAP OData does not
+     * JSON-parse it as the EnrichedTransaction.transactionType field.
+     * Pass one type or a comma-separated list:
+     *   transactionTypes='FBAInventoryReimbursement'
+     *   transactionTypes='Shipment,Refund'
+     */
+    transactionTypes       : String,
+    /**
+     * Optional sellingPartnerMetadata.accountType filter
+     * (e.g. Standard Orders). Default All. Pass 'All' or omit to keep every
+     * account type.
+     */
+    accountType            : String,
     /**
      * Optional IANA zone (e.g. America/New_York).
      * When omitted, timestamps stay in UTC format.
@@ -228,8 +252,16 @@ service AmazonTransactionsService @(
    * only transactions that are not yet posted (for delayed Finances catch-up).
    *
    * Match rules:
-   *   Shipment — Customer Reference = OrderID-ShipmentID (Sales Order)
-   *   Refund   — PurchaseOrderByCustomer = REFUND_ID (Credit Memo Request)
+   *   Released Shipment — Sales Order Customer Reference = OrderID-ShipmentID;
+   *     if the sales order exists, ZAMAZON_DOCUMENT_POSTING MODE=R
+   *     (ALLOC_NMBR = Order ID without dashes, REF_KEY_3 = SHIPMENT_ID).
+   *     Keep when sales order or payment document is missing; drop when both exist.
+   *   Other Shipment — Sales Order Customer Reference only.
+   *   Released Refund — Credit Memo PurchaseOrderByCustomer = REFUND_ID;
+   *     if the credit memo exists, ZAMAZON_DOCUMENT_POSTING MODE=R
+   *     (ALLOC_NMBR = Order ID without dashes, REF_KEY_3 = compact PostedDate).
+   *     Keep when credit memo or payment document is missing; drop when both exist.
+   *   Other Refund — Credit Memo PurchaseOrderByCustomer = REFUND_ID only.
    *
    * Requires scope AmazonTransactions.S4Reconcile.Read (S/4 OData via destination).
    */
@@ -241,6 +273,8 @@ service AmazonTransactionsService @(
     transactionStatus      : String,
     relatedIdentifierName  : String,
     relatedIdentifierValue : String,
+    transactionTypes       : String,
+    accountType            : String,
     timezone               : String,
     addressSource          : String,
     responseDetail         : String

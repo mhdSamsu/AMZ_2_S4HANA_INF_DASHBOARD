@@ -75,6 +75,8 @@ async function handleList(req, operationName, runner) {
       s4RefundRefs: addressMetrics?.s4RefundRefs,
       s4SalesOrders: addressMetrics?.s4SalesOrders,
       s4CreditMemos: addressMetrics?.s4CreditMemos,
+      s4PaymentLookups: addressMetrics?.s4PaymentLookups,
+      s4PaymentPosted: addressMetrics?.s4PaymentPosted,
       missingCount: addressMetrics?.missingCount
     });
 
@@ -132,6 +134,9 @@ export function requestParamsForLog(params = {}) {
     transactionStatus,
     relatedIdentifierName,
     relatedIdentifierValue,
+    transactionType,
+    transactionTypes,
+    accountType,
     timezone,
     addressSource,
     responseDetail
@@ -144,10 +149,20 @@ export function requestParamsForLog(params = {}) {
       transactionStatus,
       relatedIdentifierName,
       relatedIdentifierValue,
+      transactionType: transactionTypes || transactionType,
+      accountType,
       timezone,
       addressSource,
       responseDetail
-    }).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    }).filter(([, v]) => {
+      if (v === undefined || v === null || v === '') {
+        return false;
+      }
+      if (Array.isArray(v) && v.length === 0) {
+        return false;
+      }
+      return true;
+    })
   );
 }
 

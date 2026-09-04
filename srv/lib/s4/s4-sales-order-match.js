@@ -3,13 +3,21 @@
 /**
  * Match Amazon Finances Shipment / Refund transactions against S/4HANA.
  *
- * | Amazon type | S/4 source            | Match key                                      |
- * |-------------|-----------------------|------------------------------------------------|
- * | SHIPMENT    | Sales Order           | CustomerReference = `{ORDER_ID}-{SHIPMENT_ID}` |
- * | REFUND      | Credit Memo Request   | PurchaseOrderByCustomer = `REFUND_ID`          |
+ * | Amazon type        | S/4 source              | Match key                                      |
+ * |--------------------|-------------------------|------------------------------------------------|
+ * | SHIPMENT           | Sales Order             | CustomerReference = `{ORDER_ID}-{SHIPMENT_ID}` |
+ * | RELEASED SHIPMENT  | + ZAMAZON_DOCUMENT_POSTING (MODE=R) | ALLOC_NMBR = Order ID without dashes, REF_KEY_3 = SHIPMENT_ID |
+ * | REFUND             | Credit Memo Request     | PurchaseOrderByCustomer = `REFUND_ID`          |
+ * | RELEASED REFUND    | + ZAMAZON_DOCUMENT_POSTING (MODE=R) | ALLOC_NMBR = Order ID without dashes, REF_KEY_3 = compact PostedDate |
  *
- * Rows missing the required relatedIdentifiers cannot be matched and are
- * treated as not posted (isTransactionPostedInS4 → false → stay "missing").
+ * Released Shipment / Released Refund keep/drop:
+ *   1. No sales order / credit memo → keep
+ *   2. Document exists → RFC payment lookup
+ *   3. No FI document (`NO Document Available`) → keep
+ *   4. FI document already posted → drop
+ *
+ * Deferred rows still use sales-order / credit-memo presence only.
+ * Rows missing required relatedIdentifiers cannot be matched and stay missing.
  */
 
 import {
@@ -17,6 +25,11 @@ import {
   extractRelatedIdentifier,
   isShipmentOrRefund
 } from '../enrich/enrich-transactions.js';
+import {
+  amazonOrderIdWithoutDashes,
+  formatPaymentPostedDateKey,
+  paymentLookupKey
+} from './s4-payment-posting-api.js';
 
 /**
  * Build Customer Reference used for Shipment matching: `{orderId}-{shipmentId}`.
@@ -109,18 +122,174 @@ export function isTransactionPostedInS4(
 
 /**
  * Keep Amazon transactions that are not yet represented in S/4.
+ * Released shipments and refunds also require a payment document before they are dropped.
+ *
+ * @param {object[]} transactions
+ * @param {Array<{ customerReference: string }>} salesOrders
+ * @param {Array<{ customerReference?: string }>} creditMemos
+ * @param {Set<string>|string[]} [paymentPostedKeys] `${ALLOC_NMBR}|${REF_KEY_3}`
+ * @param {string|null} [timeZone] used to compact refund PostedDate for REF_KEY_3
  * @returns {object[]}
  */
 export function filterMissingTransactions(
   transactions,
   salesOrders,
-  creditMemos
+  creditMemos,
+  paymentPostedKeys = [],
+  timeZone = null
 ) {
-  return (transactions || []).filter(
-    (tx) =>
-      isShipmentOrRefund(tx) &&
-      !isTransactionPostedInS4(tx, salesOrders, creditMemos)
+  const postedPayments = toKeySet(paymentPostedKeys);
+  return (transactions || []).filter((tx) =>
+    isMissingInS4(tx, salesOrders, creditMemos, postedPayments, timeZone)
   );
+}
+
+export function isReleasedShipment(transaction) {
+  return isReleasedType(transaction, 'SHIPMENT');
+}
+
+export function isReleasedRefund(transaction) {
+  return isReleasedType(transaction, 'REFUND');
+}
+
+/**
+ * Released shipments with a sales order, plus released refunds with a credit memo.
+ * @returns {Array<{ allocNmbr: string, refKey3: string }>}
+ */
+export function collectReleasedPaymentLookups(
+  transactions,
+  salesOrders,
+  creditMemos,
+  timeZone = null
+) {
+  return [
+    ...collectReleasedShipmentPaymentLookups(transactions, salesOrders),
+    ...collectReleasedRefundPaymentLookups(transactions, creditMemos, timeZone)
+  ];
+}
+
+/**
+ * Released shipments that already have a sales order — candidates for RFC.
+ * @returns {Array<{ allocNmbr: string, refKey3: string }>}
+ */
+export function collectReleasedShipmentPaymentLookups(transactions, salesOrders) {
+  const lookups = [];
+  const seen = new Set();
+  for (const tx of transactions || []) {
+    if (!isReleasedShipment(tx)) {
+      continue;
+    }
+    if (!isTransactionPostedInS4(tx, salesOrders, [])) {
+      continue;
+    }
+    const orderId = extractAmazonOrderId(tx);
+    const shipmentId = extractRelatedIdentifier(tx, 'SHIPMENT_ID');
+    if (!orderId || !shipmentId) {
+      continue;
+    }
+    const allocNmbr = amazonOrderIdWithoutDashes(orderId);
+    const key = paymentLookupKey(allocNmbr, shipmentId);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    lookups.push({ allocNmbr, refKey3: shipmentId });
+  }
+  return lookups;
+}
+
+/**
+ * Released refunds that already have a credit memo — candidates for RFC.
+ * REF_KEY_3 = compact PostedDate (YYYYMMDDHHmmssZZZZ).
+ * @returns {Array<{ allocNmbr: string, refKey3: string }>}
+ */
+export function collectReleasedRefundPaymentLookups(
+  transactions,
+  creditMemos,
+  timeZone = null
+) {
+  const lookups = [];
+  const seen = new Set();
+  for (const tx of transactions || []) {
+    if (!isReleasedRefund(tx)) {
+      continue;
+    }
+    if (!isTransactionPostedInS4(tx, [], creditMemos)) {
+      continue;
+    }
+    const orderId = extractAmazonOrderId(tx);
+    const refKey3 = formatPaymentPostedDateKey(tx.postedDate, timeZone);
+    if (!orderId || !refKey3) {
+      continue;
+    }
+    const allocNmbr = amazonOrderIdWithoutDashes(orderId);
+    const key = paymentLookupKey(allocNmbr, refKey3);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    lookups.push({ allocNmbr, refKey3 });
+  }
+  return lookups;
+}
+
+function isReleasedType(transaction, expectedType) {
+  const type = String(transaction?.transactionType || '').toUpperCase();
+  const status = String(transaction?.transactionStatus || '').toUpperCase();
+  return type === expectedType && status === 'RELEASED';
+}
+
+function isMissingInS4(transaction, salesOrders, creditMemos, postedPayments, timeZone) {
+  if (!isShipmentOrRefund(transaction)) {
+    return false;
+  }
+
+  const type = String(transaction?.transactionType || '').toUpperCase();
+  if (type === 'REFUND') {
+    const hasCreditMemo = isTransactionPostedInS4(transaction, salesOrders, creditMemos);
+    if (!isReleasedRefund(transaction)) {
+      return !hasCreditMemo;
+    }
+    if (!hasCreditMemo) {
+      return true;
+    }
+    return !hasPaymentDocument(transaction, postedPayments, timeZone);
+  }
+
+  const hasSalesOrder = isTransactionPostedInS4(transaction, salesOrders, creditMemos);
+  if (!isReleasedShipment(transaction)) {
+    return !hasSalesOrder;
+  }
+
+  if (!hasSalesOrder) {
+    return true;
+  }
+
+  return !hasPaymentDocument(transaction, postedPayments, timeZone);
+}
+
+function hasPaymentDocument(transaction, postedPayments, timeZone) {
+  const orderId = extractAmazonOrderId(transaction);
+  if (!orderId) {
+    return false;
+  }
+  const type = String(transaction?.transactionType || '').toUpperCase();
+  const refKey3 =
+    type === 'REFUND'
+      ? formatPaymentPostedDateKey(transaction.postedDate, timeZone)
+      : extractRelatedIdentifier(transaction, 'SHIPMENT_ID');
+  if (!refKey3) {
+    return false;
+  }
+  const key = paymentLookupKey(amazonOrderIdWithoutDashes(orderId), refKey3);
+  return postedPayments.has(key);
+}
+
+function toKeySet(keys) {
+  if (keys instanceof Set) {
+    return keys;
+  }
+  return new Set(keys || []);
 }
 
 function normalizeRef(value) {
