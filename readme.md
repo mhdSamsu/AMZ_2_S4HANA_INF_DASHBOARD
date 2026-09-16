@@ -103,6 +103,7 @@ POST /odata/v4/s4hana/checkDocumentPosting
 | `checkDocumentPosting` | SOAP RFC `ZAMAZON_DOCUMENT_POSTING` MODE=R |
 | `getAmazonSalesOrderKpis` | Aggregated Amazon SO KPIs for UI5 dashboard |
 | `getAmazonCreditMemoKpis` | Aggregated Amazon Credit Memo KPIs for UI5 dashboard |
+| `getAmazonPaymentDocumentDgKpis` | Aggregated Amazon Payment Document (DG) KPIs |
 
 ### UI5 analytics dashboard
 
@@ -118,7 +119,12 @@ SAPUI5 story at **`/dashboard/webapp/index.html`** (Horizon theme, analytics exp
 2. **Billing Blocked (02)** — `HeaderBillingBlockReason eq '02'`
 3. **Open Credit Memos** — `OverallSDProcessStatus eq 'A'`
 
-Shared calendar date (default **today**) filters `SalesOrderDate` / `CreditMemoRequestDate`.
+**Payment Documents (DG)** — `API_GLACCOUNTLINEITEM/GLAccountLineItem`
+1. **Total** — count + `AmountInCompanyCodeCurrency`
+2. **Cleared** — has clearing date / document / fiscal year
+3. **Open** — `ClearingDate` / `ClearingAccountingDocument` empty and `ClearingDocFiscalYear` empty or `0`
+
+Shared calendar date (default **today**) filters `SalesOrderDate` / `CreditMemoRequestDate` / `PostingDate`.
 
 Amazon SO filter:
 
@@ -140,6 +146,16 @@ and CreatedByUser eq 'INF_AMZN_QS4'
 and CustomerPurchaseOrderType eq 'AMZ'
 ```
 
+Amazon Payment Document DG filter:
+
+```
+(PostingKey eq '11' or PostingKey eq '01')
+and Ledger eq '0L'
+and AccountingDocumentType eq 'DG'
+and AccountingDocCreatedByUser eq 'INF_AMZN_QS4'
+and PostingDate = calendarDate
+```
+
 Local run:
 
 ```bash
@@ -153,6 +169,7 @@ KPI APIs:
 ```
 GET /odata/v4/s4hana/getAmazonSalesOrderKpis(soldToParty='1222689',createdByUser='INF_AMZN_QS4',calendarDate='2026-09-16')
 GET /odata/v4/s4hana/getAmazonCreditMemoKpis(soldToParty='1222689',createdByUser='INF_AMZN_QS4',calendarDate='2026-09-01')
+GET /odata/v4/s4hana/getAmazonPaymentDocumentDgKpis(createdByUser='INF_AMZN_QS4',calendarDate='2026-09-16')
 ```
 
 External CDS models live under `srv/external/` (replace with full EDMX via `cds import` from the Hub when you need more fields). Local auth: `alice` / `alice` includes `S4Hana.Read`. BTP: role collection **S4HanaReaders**.

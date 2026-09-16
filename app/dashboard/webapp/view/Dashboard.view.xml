@@ -10,7 +10,7 @@
   <Page
     id="dashboardPage"
     showHeader="false"
-    enableScrolling="false"
+    enableScrolling="true"
     class="amzDashPage"
     busy="{kpi>/busy}"
     busyIndicatorDelay="0">
@@ -316,48 +316,135 @@
             </f:Card>
           </VBox>
 
-          <!-- Future KPI slots kept in markup; hidden via .amzPanelFuture until needed -->
-          <VBox class="amzPanel amzPanelFuture" renderType="Bare">
+          <!-- Modular panel: Payment Documents DG -->
+          <VBox class="amzPanel amzPanelDg" renderType="Bare">
             <HBox class="amzPanelHeader" justifyContent="SpaceBetween" alignItems="Center" wrap="Wrap">
               <VBox>
-                <Title text="More insights" level="H2" class="amzSectionTitle" />
-                <Text text="Reserved for future KPIs, trends, and charts" class="amzSectionHint" />
+                <Title text="Payment Documents (DG)" level="H2" class="amzSectionTitle" />
+                <Text text="All, cleared, and open GL line items" class="amzSectionHint" />
               </VBox>
+              <Text text="DG" class="amzBadge amzBadgeDg" />
             </HBox>
-            <l:Grid defaultSpan="L4 M6 S12" hSpacing="0.5" vSpacing="0.5" class="amzDashGrid">
-              <f:Card class="amzKpiCard amzKpiCardFuture">
+
+            <HBox class="amzSectionFilter" wrap="NoWrap" alignItems="Center">
+              <core:Icon src="sap-icon://filter" class="amzDashFilterIconDark" />
+              <Text
+                text="{kpi>/dgFilterDescription}"
+                class="amzDashFilterTextDark"
+                tooltip="{kpi>/dgFilterDescription}" />
+            </HBox>
+
+            <l:Grid defaultSpan="L4 M4 S12" hSpacing="0.5" vSpacing="0.5" class="amzDashGrid">
+              <f:Card class="amzKpiCard amzKpiCardPrimary">
+                <f:header>
+                  <f:cards.Header
+                    title="Total Payment Documents"
+                    subtitle="DG · PostingKey 11/01 · Ledger 0L"
+                    statusText="KPI 1" />
+                </f:header>
                 <f:content>
-                  <VBox class="amzKpiFutureBody">
-                    <core:Icon src="sap-icon://add" color="#94a6b8" size="1.1rem" />
-                    <Text text="Future KPI slot" class="amzKpiFutureTitle" />
-                    <Text text="Add metrics without redesigning the layout" class="amzKpiFutureHint" />
+                  <VBox class="amzKpiBody">
+                    <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                      <VBox>
+                        <Text text="{kpi>/allDgDocuments/amountDisplay}" class="amzKpiAmount" />
+                        <Text text="Total amount" class="amzKpiAmountLabel" />
+                      </VBox>
+                      <HBox alignItems="End" class="amzKpiFooter">
+                        <VBox alignItems="End">
+                          <Text text="{kpi>/allDgDocuments/countDisplay}" class="amzKpiCount" textAlign="End" />
+                          <Text text="Document count" class="amzKpiCountLabel" textAlign="End" />
+                        </VBox>
+                        <core:Icon src="sap-icon://payment-approval" class="amzKpiGlyph amzKpiGlyphPrimary" />
+                      </HBox>
+                    </HBox>
                   </VBox>
                 </f:content>
               </f:Card>
-              <f:Card class="amzKpiCard amzKpiCardFuture">
+
+              <f:Card class="amzKpiCard amzKpiCardWarn">
+                <f:header>
+                  <f:cards.Header
+                    title="Cleared"
+                    subtitle="Has clearing date / document / year"
+                    statusText="KPI 2" />
+                </f:header>
                 <f:content>
-                  <VBox class="amzKpiFutureBody">
-                    <core:Icon src="sap-icon://bar-chart" color="#94a6b8" size="1.1rem" />
-                    <Text text="Future chart slot" class="amzKpiFutureTitle" />
-                    <Text text="Trends and comparisons can land here" class="amzKpiFutureHint" />
+                  <VBox class="amzKpiBody">
+                    <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                      <VBox>
+                        <Text text="{kpi>/clearedDgDocuments/amountDisplay}" class="amzKpiAmount" />
+                        <Text text="Cleared amount" class="amzKpiAmountLabel" />
+                      </VBox>
+                      <HBox alignItems="End" class="amzKpiFooter">
+                        <VBox alignItems="End">
+                          <Text text="{kpi>/clearedDgDocuments/countDisplay}" class="amzKpiCount" textAlign="End" />
+                          <Text text="Cleared count" class="amzKpiCountLabel" textAlign="End" />
+                        </VBox>
+                        <core:Icon src="sap-icon://accept" class="amzKpiGlyph amzKpiGlyphWarn" />
+                      </HBox>
+                    </HBox>
                   </VBox>
                 </f:content>
               </f:Card>
-              <f:Card class="amzKpiCard amzKpiCardFuture">
+
+              <f:Card class="amzKpiCard amzKpiCardOpen">
+                <f:header>
+                  <f:cards.Header
+                    title="Open"
+                    subtitle="Clearing fields empty / fiscal year 0"
+                    statusText="KPI 3" />
+                </f:header>
                 <f:content>
-                  <VBox class="amzKpiFutureBody">
-                    <core:Icon src="sap-icon://filter" color="#94a6b8" size="1.1rem" />
-                    <Text text="Future filter slot" class="amzKpiFutureTitle" />
-                    <Text text="Extra dimensions (org, plant, status)" class="amzKpiFutureHint" />
+                  <VBox class="amzKpiBody">
+                    <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                      <VBox>
+                        <Text text="{kpi>/openDgDocuments/amountDisplay}" class="amzKpiAmount" />
+                        <Text text="Open amount" class="amzKpiAmountLabel" />
+                      </VBox>
+                      <HBox alignItems="End" class="amzKpiFooter">
+                        <VBox alignItems="End">
+                          <Text text="{kpi>/openDgDocuments/countDisplay}" class="amzKpiCount" textAlign="End" />
+                          <Text text="Open count" class="amzKpiCountLabel" textAlign="End" />
+                        </VBox>
+                        <core:Icon src="sap-icon://pending" class="amzKpiGlyph amzKpiGlyphOpen" />
+                      </HBox>
+                    </HBox>
                   </VBox>
                 </f:content>
               </f:Card>
             </l:Grid>
+
+            <f:Card class="amzComposeCard">
+              <f:header>
+                <f:cards.Header
+                  title="Payment document mix"
+                  subtitle="Share of total count (cleared / open / remainder)" />
+              </f:header>
+              <f:content>
+                <VBox class="amzComposeBody">
+                  <HBox id="dgComposeBar" class="amzComposeBar" height="0.35rem" width="100%" />
+                  <HBox justifyContent="Start" wrap="Wrap" class="amzComposeLegend">
+                    <HBox alignItems="Center" class="amzLegendItem">
+                      <core:HTML content='&lt;span class="amzDot amzDotWarn"&gt;&lt;/span&gt;' />
+                      <Text text="{= 'Cleared ' + ${kpi>/dgShareClearedLabel} }" />
+                    </HBox>
+                    <HBox alignItems="Center" class="amzLegendItem">
+                      <core:HTML content='&lt;span class="amzDot amzDotOpen"&gt;&lt;/span&gt;' />
+                      <Text text="{= 'Open ' + ${kpi>/dgShareOpenLabel} }" />
+                    </HBox>
+                    <HBox alignItems="Center" class="amzLegendItem">
+                      <core:HTML content='&lt;span class="amzDot amzDotOther"&gt;&lt;/span&gt;' />
+                      <Text text="{= 'Other ' + ${kpi>/dgShareOtherLabel} }" />
+                    </HBox>
+                  </HBox>
+                </VBox>
+              </f:content>
+            </f:Card>
           </VBox>
         </VBox>
 
         <Text
-          text="S/4HANA · API_SALES_ORDER_SRV + API_CREDIT_MEMO_REQUEST_SRV · CAP /odata/v4/s4hana"
+          text="S/4HANA · API_SALES_ORDER_SRV + API_CREDIT_MEMO_REQUEST_SRV + API_GLACCOUNTLINEITEM · CAP /odata/v4/s4hana"
           class="amzDashFootnote" />
       </VBox>
     </content>

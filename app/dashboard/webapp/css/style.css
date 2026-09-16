@@ -22,7 +22,7 @@
 html,
 body {
   height: 100%;
-  overflow: hidden;
+  overflow: auto;
 }
 
 .amzDashPage {
@@ -34,7 +34,7 @@ body {
 .amzDashPage .sapMPageEnableScrolling,
 .amzDashPage .sapMPageScroll {
   height: 100% !important;
-  overflow: hidden !important;
+  overflow: auto !important;
 }
 
 .amzDashShell {
@@ -43,12 +43,12 @@ body {
   margin: 0;
   padding: 0.55rem 1rem 0.45rem;
   box-sizing: border-box;
-  height: 100%;
+  min-height: 100%;
+  height: auto;
   display: flex;
   flex-direction: column;
   gap: var(--amz-gap);
-  min-height: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
 /* —— Hero —— */
@@ -125,10 +125,11 @@ body {
 /* —— Modular panels: SO | CM side by side; content-sized (no mid gap) —— */
 .amzPanelStack {
   flex: 0 0 auto;
-  display: flex;
-  flex-direction: row;
-  align-items: flex-start;
-  justify-content: stretch;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
   gap: 0.65rem;
   max-width: none;
   width: 100%;
@@ -137,18 +138,25 @@ body {
 }
 
 .amzPanel {
-  flex: 1 1 0;
-  width: 0;
-  max-width: none;
+  flex: 0 1 calc(50% - 0.35rem) !important;
+  width: calc(50% - 0.35rem) !important;
+  max-width: calc(50% - 0.35rem) !important;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
+  box-sizing: border-box;
+  display: flex !important;
+  flex-direction: column !important;
   background: var(--amz-panel);
   border: 1px solid var(--amz-line);
   border-radius: var(--amz-radius);
   box-shadow: 0 2px 10px rgba(10, 22, 40, 0.04);
   padding: 0.45rem 0.6rem 0.5rem;
   overflow: hidden;
+}
+
+.amzPanelDg {
+  flex: 0 1 calc(50% - 0.35rem) !important;
+  width: calc(50% - 0.35rem) !important;
+  max-width: calc(50% - 0.35rem) !important;
 }
 
 .amzPanelHeader {
@@ -198,6 +206,11 @@ body {
 .amzBadgeCm {
   background: #f3eefc;
   color: #5b2d91 !important;
+}
+
+.amzBadgeDg {
+  background: #eef6f2;
+  color: #0e7c66 !important;
 }
 
 .amzSectionFilter {
@@ -564,14 +577,14 @@ body {
   }
 
   .amzPanelStack {
-    flex-direction: column;
-    flex: none;
-    overflow: visible;
+    flex-direction: column !important;
   }
 
-  .amzPanel {
-    flex: none;
-    width: auto;
+  .amzPanel,
+  .amzPanelDg {
+    flex: none !important;
+    width: 100% !important;
+    max-width: none !important;
     overflow: visible;
   }
 

@@ -30,6 +30,7 @@ sap.ui.define([
         error: "",
         filterDescription: "",
         cmFilterDescription: "",
+        dgFilterDescription: "",
         soldToParty: "1222689",
         createdByUser: "INF_AMZN_QS4",
         calendarDate: null,
@@ -50,7 +51,13 @@ sap.ui.define([
         cmShareOther: 100,
         cmShareBlockedLabel: "0%",
         cmShareOpenLabel: "0%",
-        cmShareOtherLabel: "100%"
+        cmShareOtherLabel: "100%",
+        allDgDocuments: emptySlice(),
+        clearedDgDocuments: emptySlice(),
+        openDgDocuments: emptySlice(),
+        dgShareClearedLabel: "0%",
+        dgShareOpenLabel: "0%",
+        dgShareOtherLabel: "100%"
       });
       const today = new Date();
       today.setHours(0, 0, 0, 0);

@@ -9,6 +9,7 @@ sap.ui.define([
 
   const SO_KPI_PATH = "/odata/v4/s4hana/getAmazonSalesOrderKpis";
   const CM_KPI_PATH = "/odata/v4/s4hana/getAmazonCreditMemoKpis";
+  const DG_KPI_PATH = "/odata/v4/s4hana/getAmazonPaymentDocumentDgKpis";
 
   return Controller.extend("amz.dashboard.controller.Dashboard", {
     onInit() {
@@ -45,12 +46,15 @@ sap.ui.define([
         `(soldToParty='${String(soldToParty).replace(/'/g, "''")}',` +
         `createdByUser='${String(createdByUser).replace(/'/g, "''")}',` +
         `calendarDate='${calendarDate}')`;
+      const dgParams =
+        `(createdByUser='${String(createdByUser).replace(/'/g, "''")}',` +
+        `calendarDate='${calendarDate}')`;
 
       kpi.setProperty("/busy", true);
       kpi.setProperty("/error", "");
 
       try {
-        const [soRes, cmRes] = await Promise.all([
+        const [soRes, cmRes, dgRes] = await Promise.all([
           fetch(`${SO_KPI_PATH}${params}`, {
             method: "GET",
             headers: {
@@ -66,6 +70,14 @@ sap.ui.define([
               Authorization: "Basic " + btoa("alice:alice")
             },
             credentials: "same-origin"
+          }),
+          fetch(`${DG_KPI_PATH}${dgParams}`, {
+            method: "GET",
+            headers: {
+              Accept: "application/json",
+              Authorization: "Basic " + btoa("alice:alice")
+            },
+            credentials: "same-origin"
           })
         ]);
 
@@ -75,11 +87,16 @@ sap.ui.define([
         if (!cmRes.ok) {
           throw new Error(this._extractError(await cmRes.text(), cmRes.status));
         }
+        if (!dgRes.ok) {
+          throw new Error(this._extractError(await dgRes.text(), dgRes.status));
+        }
 
         const soData = await soRes.json();
         const cmData = await cmRes.json();
+        const dgData = await dgRes.json();
         this._applySalesOrderKpis(kpi, soData);
         this._applyCreditMemoKpis(kpi, cmData);
+        this._applyPaymentDgKpis(kpi, dgData);
       } catch (error) {
         const message = error?.message || "Failed to load KPIs";
         kpi.setProperty("/error", message);
@@ -149,6 +166,29 @@ sap.ui.define([
       kpi.setProperty("/cmShareOtherLabel", shares.otherLabel);
       this._renderComposeBar(
         "cmComposeBar",
+        shares.barBlocked,
+        shares.barOpen,
+        shares.barOther
+      );
+    },
+
+    _applyPaymentDgKpis(kpi, data) {
+      const all = data.allDocuments || {};
+      const cleared = data.clearedDocuments || {};
+      const open = data.openDocuments || {};
+
+      kpi.setProperty("/allDgDocuments", this._formatSlice(all));
+      kpi.setProperty("/clearedDgDocuments", this._formatSlice(cleared));
+      kpi.setProperty("/openDgDocuments", this._formatSlice(open));
+      kpi.setProperty("/dgFilterDescription", data.filterDescription || "");
+
+      // Cleared uses the "blocked/warn" mix slot; open uses open; remainder other.
+      const shares = this._calcShares(all.count, cleared.count, open.count);
+      kpi.setProperty("/dgShareClearedLabel", shares.blockedLabel);
+      kpi.setProperty("/dgShareOpenLabel", shares.openLabel);
+      kpi.setProperty("/dgShareOtherLabel", shares.otherLabel);
+      this._renderComposeBar(
+        "dgComposeBar",
         shares.barBlocked,
         shares.barOpen,
         shares.barOther

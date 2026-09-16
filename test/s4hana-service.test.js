@@ -288,6 +288,87 @@ describe('buildAmazonCreditMemoDashboard', () => {
   });
 });
 
+describe('buildAmazonPaymentDocumentDgDashboard', () => {
+  it('aggregates all / cleared / open from clearing fields', async () => {
+    const {
+      buildAmazonPaymentDocumentDgDashboard,
+      isOpenDocument
+    } = await import('../srv/lib/s4/s4-payment-dg-kpis.js');
+
+    assert.equal(
+      isOpenDocument({
+        ClearingDate: null,
+        ClearingAccountingDocument: '',
+        ClearingDocFiscalYear: null
+      }),
+      true
+    );
+    assert.equal(
+      isOpenDocument({
+        ClearingDate: null,
+        ClearingAccountingDocument: null,
+        ClearingDocFiscalYear: 0
+      }),
+      true
+    );
+    assert.equal(
+      isOpenDocument({
+        ClearingDate: null,
+        ClearingAccountingDocument: null,
+        ClearingDocFiscalYear: '0000'
+      }),
+      true
+    );
+    assert.equal(
+      isOpenDocument({
+        ClearingDate: '2026-09-15',
+        ClearingAccountingDocument: '1600001234',
+        ClearingDocFiscalYear: '2026'
+      }),
+      false
+    );
+
+    const result = buildAmazonPaymentDocumentDgDashboard(
+      [
+        {
+          AmountInCompanyCodeCurrency: '100.000',
+          CompanyCodeCurrency: 'USD',
+          ClearingDate: null,
+          ClearingAccountingDocument: null,
+          ClearingDocFiscalYear: null
+        },
+        {
+          AmountInCompanyCodeCurrency: '50.500',
+          CompanyCodeCurrency: 'USD',
+          ClearingDate: '2026-09-10',
+          ClearingAccountingDocument: '1600009999',
+          ClearingDocFiscalYear: '2026'
+        },
+        {
+          AmountInCompanyCodeCurrency: '25.000',
+          CompanyCodeCurrency: 'USD',
+          ClearingDate: '',
+          ClearingAccountingDocument: '',
+          ClearingDocFiscalYear: ''
+        }
+      ],
+      {
+        createdByUser: 'INF_AMZN_QS4',
+        calendarDate: '2026-09-16'
+      }
+    );
+
+    assert.equal(result.allDocuments.count, 3);
+    assert.equal(result.allDocuments.totalAmount, 175.5);
+    assert.equal(result.openDocuments.count, 2);
+    assert.equal(result.openDocuments.totalAmount, 125);
+    assert.equal(result.clearedDocuments.count, 1);
+    assert.equal(result.clearedDocuments.totalAmount, 50.5);
+    assert.match(result.filterDescription, /AccountingDocumentType='DG'/);
+    assert.match(result.filterDescription, /PostingKey in \('11','01'\)/);
+  });
+});
+
 describe('S4PaymentPostingApi.checkLookups', () => {
   it('returns IT_RETURN fields per lookup', async () => {
     const api = new S4PaymentPostingApi(

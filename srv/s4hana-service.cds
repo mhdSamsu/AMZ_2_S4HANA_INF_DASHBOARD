@@ -157,4 +157,40 @@ service S4HanaService @(
     calendarDate  : String
   ) returns AmazonCreditMemoDashboard;
 
+  type AmazonPaymentDocumentDgDashboard {
+    allDocuments      : SalesOrderKpiSlice;
+    clearedDocuments  : SalesOrderKpiSlice;
+    openDocuments     : SalesOrderKpiSlice;
+    asOf              : Timestamp;
+    calendarDate      : String;
+    createdByUser     : String;
+    filterDescription : String;
+  }
+
+  /**
+   * Amazon Payment Document (DG) KPI aggregates for the UI5 analytics dashboard.
+   *
+   * Base filter (API_GLACCOUNTLINEITEM/GLAccountLineItem):
+   *   (PostingKey eq '11' or PostingKey eq '01')
+   *   and Ledger eq '0L'
+   *   and AccountingDocumentType eq 'DG'
+   *   and AccountingDocCreatedByUser eq 'INF_AMZN_QS4'
+   *   and PostingDate = calendarDate
+   *
+   * Open: ClearingDate, ClearingAccountingDocument empty, and
+   * ClearingDocFiscalYear empty or 0; otherwise Cleared.
+   *
+   * KPIs:
+   *   1. All matching DG line items — count + AmountInCompanyCodeCurrency
+   *   2. Cleared — has clearing fields
+   *   3. Open — clearing fields empty
+   *
+   * Example:
+   *   GET /odata/v4/s4hana/getAmazonPaymentDocumentDgKpis(calendarDate='2026-09-16')
+   */
+  function getAmazonPaymentDocumentDgKpis(
+    createdByUser : String,
+    calendarDate  : String
+  ) returns AmazonPaymentDocumentDgDashboard;
+
 }
