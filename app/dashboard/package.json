@@ -1,0 +1,7 @@
+{
+  "name": "dashboard",
+  "version": "1.0.0",
+  "description": "Amazon Sales Order analytics dashboard (SAPUI5)",
+  "private": true,
+  "sapuxLayer": "CUSTOMER_BASE"
+}

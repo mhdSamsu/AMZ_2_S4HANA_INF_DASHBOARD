@@ -101,6 +101,59 @@ POST /odata/v4/s4hana/checkDocumentPosting
 | `A_SalesOrder` | `/sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder` |
 | `A_CreditMemoRequest` | `/sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV/A_CreditMemoRequest` |
 | `checkDocumentPosting` | SOAP RFC `ZAMAZON_DOCUMENT_POSTING` MODE=R |
+| `getAmazonSalesOrderKpis` | Aggregated Amazon SO KPIs for UI5 dashboard |
+| `getAmazonCreditMemoKpis` | Aggregated Amazon Credit Memo KPIs for UI5 dashboard |
+
+### UI5 analytics dashboard
+
+SAPUI5 story at **`/dashboard/webapp/index.html`** (Horizon theme, analytics expert KPI cards):
+
+**Sales Orders**
+1. **Total Sales Orders** — count + `TotalNetAmount`
+2. **Delivery Blocked (62)** — `DeliveryBlockReason eq '62'`
+3. **Open Sales Orders** — `OverallSDProcessStatus eq 'A'`
+
+**Credit Memo Requests**
+1. **Total Credit Memos** — count + `TotalNetAmount`
+2. **Billing Blocked (02)** — `HeaderBillingBlockReason eq '02'`
+3. **Open Credit Memos** — `OverallSDProcessStatus eq 'A'`
+
+Shared calendar date (default **today**) filters `SalesOrderDate` / `CreditMemoRequestDate`.
+
+Amazon SO filter:
+
+```
+CreatedByUser eq 'INF_AMZN_QS4'
+and CustomerPurchaseOrderType eq 'AMZ'
+and SalesOrderType eq 'SO'
+and SoldToParty eq '1222689'
+and SalesOrderDate = calendarDate
+```
+
+Amazon Credit Memo filter:
+
+```
+CreditMemoRequestDate = calendarDate
+and CreditMemoRequestType eq 'ZCR'
+and SoldToParty eq '1222689'
+and CreatedByUser eq 'INF_AMZN_QS4'
+and CustomerPurchaseOrderType eq 'AMZ'
+```
+
+Local run:
+
+```bash
+npm run watch
+# open http://localhost:4004/dashboard/webapp/index.html
+# auth: alice / alice
+```
+
+KPI APIs:
+
+```
+GET /odata/v4/s4hana/getAmazonSalesOrderKpis(soldToParty='1222689',createdByUser='INF_AMZN_QS4',calendarDate='2026-09-16')
+GET /odata/v4/s4hana/getAmazonCreditMemoKpis(soldToParty='1222689',createdByUser='INF_AMZN_QS4',calendarDate='2026-09-01')
+```
 
 External CDS models live under `srv/external/` (replace with full EDMX via `cds import` from the Hub when you need more fields). Local auth: `alice` / `alice` includes `S4Hana.Read`. BTP: role collection **S4HanaReaders**.
 
@@ -109,7 +162,7 @@ S/4 OData V2 `/Date(ms)/` values are normalized on read:
 - **Timestamp** (`LastChangeDateTime`) → ISO DateTime in **`America/Los_Angeles`** (override with `timezone=`)
 
 List/count reads default to **today only** (`America/Los_Angeles`):  
-`CustomerPurchaseOrderDate` **and** `SalesOrderDate` (sales order) or `CreditMemoRequestDate` (credit memo).  
+`SalesOrderDate` (sales order) or `CreditMemoRequestDate` (credit memo).  
 Pass `currentDateOnly=false` to disable.
 
 Query parameters match SP-API `listTransactions`, plus optional `timezone` (IANA id).  

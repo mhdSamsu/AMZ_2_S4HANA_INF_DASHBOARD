@@ -6,6 +6,8 @@ import {
   readCreditMemos,
   readSalesOrders
 } from './lib/s4/s4hana-facade.js';
+import { getAmazonSalesOrderKpis } from './lib/s4/s4-sales-order-kpis.js';
+import { getAmazonCreditMemoKpis } from './lib/s4/s4-credit-memo-kpis.js';
 
 const LOG = cds.log('s4hana');
 
@@ -22,6 +24,12 @@ export default class S4HanaService extends cds.ApplicationService {
     );
     this.on('checkDocumentPosting', (req) =>
       handleAction(req, 'checkDocumentPosting', checkDocumentPosting)
+    );
+    this.on('getAmazonSalesOrderKpis', (req) =>
+      handleAction(req, 'getAmazonSalesOrderKpis', getAmazonSalesOrderKpis)
+    );
+    this.on('getAmazonCreditMemoKpis', (req) =>
+      handleAction(req, 'getAmazonCreditMemoKpis', getAmazonCreditMemoKpis)
     );
     return super.init();
   }

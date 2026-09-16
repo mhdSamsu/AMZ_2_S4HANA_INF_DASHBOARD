@@ -86,7 +86,7 @@ export function todayInTimezone(
 }
 
 /**
- * S/4 V2 $filter: CustomerPurchaseOrderDate and document date both equal today.
+ * S/4 V2 $filter: document date (SalesOrderDate / CreditMemoRequestDate) equals today.
  *
  * @param {'SalesOrderDate'|'CreditMemoRequestDate'} documentDateField
  * @param {string} [timeZone]
@@ -100,10 +100,7 @@ export function buildCurrentDateOnlyFilter(
 ) {
   const day = todayInTimezone(timeZone, now);
   const literal = `datetime'${day}T00:00:00'`;
-  return (
-    `CustomerPurchaseOrderDate eq ${literal}` +
-    ` and ${documentDateField} eq ${literal}`
-  );
+  return `${documentDateField} eq ${literal}`;
 }
 
 /**

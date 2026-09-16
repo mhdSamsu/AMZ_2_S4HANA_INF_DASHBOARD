@@ -143,9 +143,8 @@ async function readEntity(req, opts) {
     includeCount
   });
 
-  // Default: only today's CustomerPurchaseOrderDate + document date
-  // (SalesOrderDate / CreditMemoRequestDate). Opt out with currentDateOnly=false.
-  // Skip for single-key reads.
+  // Default: only today's SalesOrderDate / CreditMemoRequestDate.
+  // Opt out with currentDateOnly=false. Skip for single-key reads.
   if (!isSingle && wantsCurrentDateOnly(req)) {
     const dateFilter = buildCurrentDateOnlyFilter(
       opts.documentDateField,
@@ -325,8 +324,8 @@ function resolveResponseTimezone(req) {
 }
 
 /**
- * Default true — restrict list/count to today's CustomerPurchaseOrderDate
- * and SalesOrderDate / CreditMemoRequestDate. Pass currentDateOnly=false to disable.
+ * Default true — restrict list/count to today's SalesOrderDate /
+ * CreditMemoRequestDate. Pass currentDateOnly=false to disable.
  */
 function wantsCurrentDateOnly(req) {
   const fromUrl = odataQueryFromHttp(req);

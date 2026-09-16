@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Amazon Interface Dashboard</title>
+  <script
+    id="sap-ui-bootstrap"
+    src="https://ui5.sap.com/1.136.0/resources/sap-ui-core.js"
+    data-sap-ui-theme="sap_horizon"
+    data-sap-ui-libs="sap.m,sap.f,sap.ui.core,sap.ui.layout"
+    data-sap-ui-compatVersion="edge"
+    data-sap-ui-async="true"
+    data-sap-ui-resourceroots='{"amz.dashboard": "./"}'
+    data-sap-ui-oninit="module:sap/ui/core/ComponentSupport">
+  </script>
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; background: #eef1f6; }
+    #content, #content > div { height: 100%; }
+  </style>
+  <link rel="stylesheet" href="css/style.css?v=20260916e" />
+</head>
+<body class="sapUiBody" id="content">
+  <div
+    data-sap-ui-component
+    data-name="amz.dashboard"
+    data-id="container"
+    data-settings='{"id": "amzDashboard"}'
+    data-handle-validation="true">
+  </div>
+</body>
+</html>

@@ -24,7 +24,7 @@ service S4HanaService @(
    * Backend: /sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder
    *
    * By default returns **today only** (America/Los_Angeles) where
-   * CustomerPurchaseOrderDate and SalesOrderDate both equal the current date.
+   * SalesOrderDate equals the current date.
    * Opt out: currentDateOnly=false
    *
    * Example:
@@ -38,8 +38,8 @@ service S4HanaService @(
    * Accelerator Hub: GET /A_CreditMemoRequest
    * Backend: /sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV/A_CreditMemoRequest
    *
-   * By default returns **today only** where CustomerPurchaseOrderDate and
-   * CreditMemoRequestDate both equal the current date.
+   * By default returns **today only** where CreditMemoRequestDate equals
+   * the current date.
    * Opt out: currentDateOnly=false
    */
   @readonly
@@ -77,5 +77,84 @@ service S4HanaService @(
   action checkDocumentPosting(
     lookups : many PaymentLookup
   ) returns many PaymentCheckResult;
+
+  type SalesOrderKpiSlice {
+    count       : Integer;
+    totalAmount : Decimal(16, 3);
+    currency    : String(5);
+  }
+
+  type AmazonSalesOrderDashboard {
+    allOrders         : SalesOrderKpiSlice;
+    deliveryBlocked   : SalesOrderKpiSlice;
+    openOrders        : SalesOrderKpiSlice;
+    asOf              : Timestamp;
+    calendarDate      : String;
+    soldToParty       : String;
+    createdByUser     : String;
+    filterDescription : String;
+  }
+
+  /**
+   * Amazon Sales Order KPI aggregates for the UI5 analytics dashboard.
+   *
+   * Base filter:
+   *   CreatedByUser eq 'INF_AMZN_QS4'
+   *   and CustomerPurchaseOrderType eq 'AMZ'
+   *   and SalesOrderType eq 'SO'
+   *   and SoldToParty eq '1222689'
+   *   and SalesOrderDate = calendarDate (document date)
+   *
+   * calendarDate defaults to today (America/Los_Angeles) as YYYY-MM-DD.
+   *
+   * KPIs:
+   *   1. All matching sales orders — count + TotalNetAmount
+   *   2. Delivery block 62 — DeliveryBlockReason eq '62'
+   *   3. Open — OverallSDProcessStatus eq 'A'
+   *
+   * Example:
+   *   GET /odata/v4/s4hana/getAmazonSalesOrderKpis()
+   *   GET /odata/v4/s4hana/getAmazonSalesOrderKpis(calendarDate='2026-09-16')
+   */
+  function getAmazonSalesOrderKpis(
+    soldToParty   : String,
+    createdByUser : String,
+    calendarDate  : String
+  ) returns AmazonSalesOrderDashboard;
+
+  type AmazonCreditMemoDashboard {
+    allCreditMemos    : SalesOrderKpiSlice;
+    billingBlocked    : SalesOrderKpiSlice;
+    openCreditMemos   : SalesOrderKpiSlice;
+    asOf              : Timestamp;
+    calendarDate      : String;
+    soldToParty       : String;
+    createdByUser     : String;
+    filterDescription : String;
+  }
+
+  /**
+   * Amazon Credit Memo Request KPI aggregates for the UI5 analytics dashboard.
+   *
+   * Base filter:
+   *   CreditMemoRequestDate = calendarDate
+   *   and CreditMemoRequestType eq 'ZCR'
+   *   and SoldToParty eq '1222689'
+   *   and CreatedByUser eq 'INF_AMZN_QS4'
+   *   and CustomerPurchaseOrderType eq 'AMZ'
+   *
+   * KPIs:
+   *   1. All matching credit memos — count + TotalNetAmount
+   *   2. Billing block 02 — HeaderBillingBlockReason eq '02'
+   *   3. Open — OverallSDProcessStatus eq 'A'
+   *
+   * Example:
+   *   GET /odata/v4/s4hana/getAmazonCreditMemoKpis(calendarDate='2026-09-01')
+   */
+  function getAmazonCreditMemoKpis(
+    soldToParty   : String,
+    createdByUser : String,
+    calendarDate  : String
+  ) returns AmazonCreditMemoDashboard;
 
 }

@@ -170,7 +170,7 @@ describe('buildCurrentDateOnlyFilter', () => {
 
     assert.equal(
       buildCurrentDateOnlyFilter('SalesOrderDate', 'America/Los_Angeles', now),
-      "CustomerPurchaseOrderDate eq datetime'2026-09-16T00:00:00' and SalesOrderDate eq datetime'2026-09-16T00:00:00'"
+      "SalesOrderDate eq datetime'2026-09-16T00:00:00'"
     );
     assert.equal(
       buildCurrentDateOnlyFilter(
@@ -178,14 +178,112 @@ describe('buildCurrentDateOnlyFilter', () => {
         'America/Los_Angeles',
         now
       ),
-      "CustomerPurchaseOrderDate eq datetime'2026-09-16T00:00:00' and CreditMemoRequestDate eq datetime'2026-09-16T00:00:00'"
+      "CreditMemoRequestDate eq datetime'2026-09-16T00:00:00'"
     );
     assert.equal(
       mergeWithCurrentDateFilter(
         "SoldToParty eq '1222689'",
         buildCurrentDateOnlyFilter('SalesOrderDate', 'America/Los_Angeles', now)
       ),
-      "(SoldToParty eq '1222689') and (CustomerPurchaseOrderDate eq datetime'2026-09-16T00:00:00' and SalesOrderDate eq datetime'2026-09-16T00:00:00')"
+      "(SoldToParty eq '1222689') and (SalesOrderDate eq datetime'2026-09-16T00:00:00')"
+    );
+  });
+});
+
+describe('buildAmazonSalesOrderDashboard', () => {
+  it('aggregates count and amount for all / blocked 62 / open A', async () => {
+    const { buildAmazonSalesOrderDashboard } = await import(
+      '../srv/lib/s4/s4-sales-order-kpis.js'
+    );
+
+    const result = buildAmazonSalesOrderDashboard(
+      [
+        {
+          TotalNetAmount: '100.000',
+          TransactionCurrency: 'USD',
+          DeliveryBlockReason: '62',
+          OverallSDProcessStatus: 'A'
+        },
+        {
+          TotalNetAmount: '50.500',
+          TransactionCurrency: 'USD',
+          DeliveryBlockReason: '',
+          OverallSDProcessStatus: 'A'
+        },
+        {
+          TotalNetAmount: '25.000',
+          TransactionCurrency: 'USD',
+          DeliveryBlockReason: '62',
+          OverallSDProcessStatus: 'C'
+        }
+      ],
+      {
+        soldToParty: '1222689',
+        createdByUser: 'INF_AMZN_QS4',
+        calendarDate: '2026-09-16'
+      }
+    );
+
+    assert.equal(result.allOrders.count, 3);
+    assert.equal(result.allOrders.totalAmount, 175.5);
+    assert.equal(result.deliveryBlocked.count, 2);
+    assert.equal(result.deliveryBlocked.totalAmount, 125);
+    assert.equal(result.openOrders.count, 2);
+    assert.equal(result.openOrders.totalAmount, 150.5);
+    assert.equal(result.calendarDate, '2026-09-16');
+    assert.match(result.filterDescription, /CalendarDate\(SalesOrderDate\)='2026-09-16'/);
+  });
+
+  it('resolveCalendarDate defaults to today when blank', async () => {
+    const { resolveCalendarDate } = await import('../srv/lib/s4/s4-sales-order-kpis.js');
+    assert.equal(resolveCalendarDate('2026-09-01'), '2026-09-01');
+    assert.match(resolveCalendarDate(''), /^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+describe('buildAmazonCreditMemoDashboard', () => {
+  it('aggregates count and amount for all / billing block 02 / open A', async () => {
+    const { buildAmazonCreditMemoDashboard } = await import(
+      '../srv/lib/s4/s4-credit-memo-kpis.js'
+    );
+
+    const result = buildAmazonCreditMemoDashboard(
+      [
+        {
+          TotalNetAmount: '80.000',
+          TransactionCurrency: 'USD',
+          HeaderBillingBlockReason: '02',
+          OverallSDProcessStatus: 'A'
+        },
+        {
+          TotalNetAmount: '20.000',
+          TransactionCurrency: 'USD',
+          HeaderBillingBlockReason: '',
+          OverallSDProcessStatus: 'A'
+        },
+        {
+          TotalNetAmount: '10.000',
+          TransactionCurrency: 'USD',
+          HeaderBillingBlockReason: '02',
+          OverallSDProcessStatus: 'C'
+        }
+      ],
+      {
+        soldToParty: '1222689',
+        createdByUser: 'INF_AMZN_QS4',
+        calendarDate: '2026-09-01'
+      }
+    );
+
+    assert.equal(result.allCreditMemos.count, 3);
+    assert.equal(result.allCreditMemos.totalAmount, 110);
+    assert.equal(result.billingBlocked.count, 2);
+    assert.equal(result.billingBlocked.totalAmount, 90);
+    assert.equal(result.openCreditMemos.count, 2);
+    assert.equal(result.openCreditMemos.totalAmount, 100);
+    assert.match(
+      result.filterDescription,
+      /CalendarDate\(CreditMemoRequestDate\)='2026-09-01'/
     );
   });
 });
