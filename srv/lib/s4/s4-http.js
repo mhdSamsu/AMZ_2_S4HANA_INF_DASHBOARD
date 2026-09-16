@@ -117,6 +117,121 @@ export async function s4SoapPost(opts) {
 }
 
 /**
+ * GET a single S/4 OData resource; returns the JSON body as-is (V2 `d` / V4 `value`).
+ *
+ * Path must start with /sap/opu/odata/ (SSRF guard on the destination host).
+ *
+ * @param {{
+ *   destinationName: string,
+ *   path: string,
+ *   query?: string|Record<string, string|undefined>,
+ *   timeoutMs?: number
+ * }} opts
+ * @returns {Promise<unknown>}
+ */
+export async function s4ODataGet(opts) {
+  const {
+    destinationName,
+    path,
+    query,
+    timeoutMs = 120000,
+    accept
+  } = opts;
+
+  const odataPath = assertAllowedODataPath(path);
+  const destination = await resolveDestination(destinationName);
+  const sapClient = resolveSapClient(destination);
+  const queryObject = normalizeQuery(query);
+
+  // Translate CAP/OData V4 date literals to S/4 V2 datetime'…' in $filter.
+  if (queryObject.$filter) {
+    queryObject.$filter = toS4V2Filter(queryObject.$filter);
+  }
+
+  const acceptHeader =
+    accept ||
+    (odataPath.includes('/$count') ? 'text/plain,application/json' : 'application/json');
+
+  // Build the query string ourselves. Passing $filter with spaces via `params`
+  // can trigger Node ERR_UNESCAPED_CHARACTERS in the Cloud SDK HTTP client.
+  const qs = serializeODataQuery({
+    ...(sapClient ? { 'sap-client': String(sapClient) } : {}),
+    ...queryObject
+  });
+  const url = qs ? `${odataPath}?${qs}` : odataPath;
+
+  try {
+    const response = await executeHttpRequest(
+      destination,
+      {
+        method: 'GET',
+        url,
+        headers: {
+          Accept: acceptHeader,
+          ...(sapClient ? { 'sap-client': String(sapClient) } : {})
+        },
+        timeout: timeoutMs
+      },
+      { fetchCsrfToken: false }
+    );
+
+    const status = response.status;
+    if (status < 200 || status >= 300) {
+      const err = new Error(`S/4HANA OData GET HTTP ${status}`);
+      err.code = 'S4_API_ERROR';
+      err.statusCode = status >= 400 && status < 600 ? status : 502;
+      throw err;
+    }
+
+    return response.data ?? null;
+  } catch (error) {
+    rethrowS4Error(error);
+  }
+}
+
+/**
+ * Map OData V4 / quoted date filters to S/4 OData V2 datetime literals.
+ * Leaves existing datetime'…' / datetimeoffset'…' unchanged.
+ *
+ * @param {string} filter
+ * @returns {string}
+ */
+export function toS4V2Filter(filter) {
+  let text = String(filter || '');
+  if (!text) return text;
+
+  // SalesOrderDate eq '2026-09-01'  →  … eq datetime'2026-09-01T00:00:00'
+  text = text.replace(
+    /\b(eq|ne|gt|ge|lt|le)\s+'(\d{4}-\d{2}-\d{2})(T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?'/gi,
+    (_, op, day, time) =>
+      `${op} datetime'${day}${normalizeTimePart(time)}'`
+  );
+
+  // SalesOrderDate eq 2026-09-01  →  … eq datetime'2026-09-01T00:00:00'
+  text = text.replace(
+    /\b(eq|ne|gt|ge|lt|le)\s+(\d{4}-\d{2}-\d{2})(?!T|\d)(?!\s*')/gi,
+    (_, op, day) => `${op} datetime'${day}T00:00:00'`
+  );
+
+  // SalesOrderDate eq 2026-09-01T00:00:00Z  →  datetime'…'
+  text = text.replace(
+    /\b(eq|ne|gt|ge|lt|le)\s+(\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)(?!')/gi,
+    (_, op, ts) => `${op} datetime'${stripZulu(ts)}'`
+  );
+
+  return text;
+}
+
+function normalizeTimePart(time) {
+  if (!time) return 'T00:00:00';
+  return stripZulu(time.startsWith('T') ? time : `T${time}`);
+}
+
+function stripZulu(ts) {
+  return String(ts).replace(/Z$/i, '');
+}
+
+/**
  * Build OData V2 multipart $batch request body (CRLF).
  * @param {string} boundary
  * @param {string[]} relativeGetUrls — e.g. A_SalesOrder?$filter=...
@@ -475,9 +590,11 @@ function extractBoundary(contentType) {
   return match ? match[1] : null;
 }
 
-function rethrowS4Error(error) {
+/** @internal exported for tests */
+export function rethrowS4Error(error) {
   if (
     error.code === 'S4_API_ERROR' ||
+    error.code === 'S4_CONNECTIVITY_ERROR' ||
     error.code === 'S4_DESTINATION_MISSING' ||
     error.code === 'S4_TLS_CONFIG_ERROR' ||
     error.code === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
@@ -486,22 +603,126 @@ function rethrowS4Error(error) {
   ) {
     throw error;
   }
-  const causeCode = error.cause?.code || error.code;
-  const err = new Error('S/4HANA request failed');
-  err.code =
+
+  const causeCode =
+    error.cause?.code ||
+    error.code ||
+    error.cause?.cause?.code ||
+    error.rootCause?.code;
+  const causeMessage = String(
+    error.cause?.message || error.message || causeCode || ''
+  );
+
+  if (isConnectivityFailure(causeCode, causeMessage)) {
+    const err = new Error(
+      `S/4HANA host unreachable (${causeCode || 'network error'}). ` +
+        'For local runs, connect to the corporate network/VPN that can reach the destination URL; ' +
+        'on BTP use an OnPremise destination with Connectivity + Cloud Connector.'
+    );
+    err.code = 'S4_CONNECTIVITY_ERROR';
+    err.statusCode = 502;
+    err.cause = error;
+    throw err;
+  }
+
+  if (
     causeCode === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
     causeCode === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
     causeCode === 'DEPTH_ZERO_SELF_SIGNED_CERT'
-      ? causeCode
-      : 'S4_API_ERROR';
+  ) {
+    const err = new Error('S/4HANA TLS certificate validation failed');
+    err.code = causeCode;
+    err.statusCode = 502;
+    err.cause = error;
+    throw err;
+  }
+
+  const httpStatus = error.response?.status || error.status;
+  if (httpStatus && httpStatus >= 400) {
+    const err = new Error(`S/4HANA OData HTTP ${httpStatus}`);
+    err.code = 'S4_API_ERROR';
+    err.statusCode = httpStatus >= 400 && httpStatus < 600 ? httpStatus : 502;
+    err.cause = error;
+    throw err;
+  }
+
+  const err = new Error('S/4HANA request failed');
+  err.code = 'S4_API_ERROR';
   err.statusCode = 502;
   err.cause = error;
   throw err;
 }
 
+function isConnectivityFailure(code, message) {
+  const c = String(code || '');
+  if (
+    c === 'ETIMEDOUT' ||
+    c === 'ECONNREFUSED' ||
+    c === 'ENOTFOUND' ||
+    c === 'EHOSTUNREACH' ||
+    c === 'ENETUNREACH' ||
+    c === 'ECONNRESET' ||
+    c === 'EAI_AGAIN'
+  ) {
+    return true;
+  }
+  return /ETIMEDOUT|ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|getaddrinfo|socket hang up|network/i.test(
+    String(message || '')
+  );
+}
+
 function normalizePath(path) {
   if (!path) return '/';
   return path.startsWith('/') ? path : `/${path}`;
+}
+
+function assertAllowedODataPath(path) {
+  const normalized = normalizePath(String(path || '').trim());
+  if (!normalized.startsWith('/sap/opu/odata/')) {
+    const err = new Error(
+      'S/4 OData path must start with /sap/opu/odata/ (absolute service path on the destination).'
+    );
+    err.code = 'VALIDATION_ERROR';
+    err.statusCode = 400;
+    throw err;
+  }
+  if (normalized.includes('..') || normalized.includes('\\')) {
+    const err = new Error('S/4 OData path is invalid.');
+    err.code = 'VALIDATION_ERROR';
+    err.statusCode = 400;
+    throw err;
+  }
+  return normalized;
+}
+
+function normalizeQuery(query) {
+  if (!query) {
+    return {};
+  }
+  if (typeof query === 'object' && !Array.isArray(query)) {
+    return Object.fromEntries(
+      Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    );
+  }
+  const text = String(query).replace(/^\?/, '').trim();
+  if (!text) {
+    return {};
+  }
+  const params = {};
+  for (const part of text.split('&')) {
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    if (eq < 0) {
+      params[decodeURIComponent(part)] = '';
+      continue;
+    }
+    const key = decodeURIComponent(part.slice(0, eq));
+    const value = decodeURIComponent(part.slice(eq + 1));
+    if (key) {
+      params[key] = value;
+    }
+  }
+  return params;
 }
 
 function isTrue(value) {

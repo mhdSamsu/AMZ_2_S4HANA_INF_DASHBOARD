@@ -9,11 +9,16 @@
     {
       "name": "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read",
       "description": "Find Amazon Shipment/Refund rows missing in S/4HANA (drives S/4 OData reads)"
+    },
+    {
+      "name": "$XSAPPNAME.S4Hana.Read",
+      "description": "Call S/4HANA pass-through APIs (OData GET, sales order / credit memo lookup, payment RFC read)"
     }
   ],
   "authorities": [
     "$XSAPPNAME.AmazonTransactions.Read",
-    "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read"
+    "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read",
+    "$XSAPPNAME.S4Hana.Read"
   ],
   "attributes": [],
   "role-templates": [
@@ -30,6 +35,13 @@
       "scope-references": [
         "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read"
       ]
+    },
+    {
+      "name": "S4HanaReader",
+      "description": "Can invoke S4HanaService pass-through operations",
+      "scope-references": [
+        "$XSAPPNAME.S4Hana.Read"
+      ]
     }
   ],
   "role-collections": [
@@ -45,6 +57,13 @@
       "description": "Integration accounts allowed to run S/4 missing-transaction catch-up",
       "role-template-references": [
         "$XSAPPNAME.AmazonTransactionsS4Reconciler"
+      ]
+    },
+    {
+      "name": "S4HanaReaders",
+      "description": "Integration accounts allowed to call S/4HANA as-is via CAP",
+      "role-template-references": [
+        "$XSAPPNAME.S4HanaReader"
       ]
     }
   ],

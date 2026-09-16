@@ -41,14 +41,34 @@ export class S4PaymentPostingApi {
    * @returns {Promise<Set<string>>} posted keys `${allocNmbr}|${refKey3}`
    */
   async findPostedKeys(lookups) {
+    const details = await this.checkLookups(lookups);
+    return new Set(details.filter((row) => row.posted).map((row) => paymentLookupKey(row.allocNmbr, row.refKey3)));
+  }
+
+  /**
+   * Run ZAMAZON_DOCUMENT_POSTING MODE=R and return one result per lookup
+   * with IT_RETURN fields (TYPE, MESSAGE, MESSAGE_V2) mapped by SERIAL_NUMBER.
+   *
+   * @param {Array<{ allocNmbr: string, refKey3: string }>} lookups
+   * @returns {Promise<Array<{
+   *   serialNumber: string,
+   *   allocNmbr: string,
+   *   refKey3: string,
+   *   type: string|null,
+   *   message: string|null,
+   *   messageV2: string|null,
+   *   posted: boolean
+   * }>>}
+   */
+  async checkLookups(lookups) {
     const rows = uniqueLookups(lookups);
     if (rows.length === 0) {
-      return new Set();
+      return [];
     }
 
     const config = this.#config || (await getS4Config());
     const batchSize = Math.max(1, Number(config.paymentRfcBatchSize) || 50);
-    const posted = new Set();
+    const results = [];
 
     for (let i = 0; i < rows.length; i += batchSize) {
       const chunk = rows.slice(i, i + batchSize);
@@ -73,19 +93,25 @@ export class S4PaymentPostingApi {
       }
 
       const returns = parsePaymentPostingReturns(xml);
-      const bySerial = new Map(items.map((item) => [normalizeSerial(item.serial), item]));
-      for (const ret of returns) {
-        if (!isDocumentAlreadyPosted(ret)) {
-          continue;
-        }
-        const item = bySerial.get(normalizeSerial(ret.serialNumber));
-        if (item) {
-          posted.add(paymentLookupKey(item.allocNmbr, item.refKey3));
-        }
+      const bySerial = new Map(
+        returns.map((ret) => [normalizeSerial(ret.serialNumber), ret])
+      );
+
+      for (const item of items) {
+        const ret = bySerial.get(normalizeSerial(item.serial));
+        results.push({
+          serialNumber: item.serial,
+          allocNmbr: item.allocNmbr,
+          refKey3: item.refKey3,
+          type: ret?.type || null,
+          message: ret?.message || null,
+          messageV2: ret?.messageV2 || null,
+          posted: ret ? isDocumentAlreadyPosted(ret) : false
+        });
       }
     }
 
-    return posted;
+    return results;
   }
 }
 

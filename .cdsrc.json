@@ -8,7 +8,8 @@
             "password": "alice",
             "roles": [
               "AmazonTransactions.Read",
-              "AmazonTransactions.S4Reconcile.Read"
+              "AmazonTransactions.S4Reconcile.Read",
+              "S4Hana.Read"
             ]
           },
           "bob": {

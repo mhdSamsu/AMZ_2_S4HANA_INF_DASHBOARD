@@ -77,6 +77,33 @@ Requires BTP destination **`S425_ODATA`** (or `S4_DESTINATION`). S/4 OData is ca
 | `A_SalesOrder` | `/sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder` | Shipment match |
 | `A_CreditMemoRequest` | `/sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV/A_CreditMemoRequest` | Refund match |
 
+**S/4HANA as-is (Accelerator Hub style)** — CAP service at `/odata/v4/s4hana` (scope **`S4Hana.Read`**). Exposes the same entity sets as [Sales Order (A2X)](https://api.sap.com/api/API_SALES_ORDER_SRV) and [Credit Memo Request (A2X)](https://api.sap.com/api/API_CREDIT_MEMO_REQUEST_SRV) on destination `S425_ODATA`. Use standard OData `$filter` / `$select` / `$top` — no Amazon enrichment; credentials stay server-side.
+
+```
+GET /odata/v4/s4hana/A_SalesOrder
+  ?$filter=PurchaseOrderByCustomer eq '111-2222222-3333333-X1Y2Z3'
+  &$select=SalesOrder,PurchaseOrderByCustomer
+  &$top=10
+
+GET /odata/v4/s4hana/A_SalesOrder('60001234')
+  ?$select=SalesOrder,PurchaseOrderByCustomer,SoldToParty
+
+GET /odata/v4/s4hana/A_CreditMemoRequest
+  ?$filter=PurchaseOrderByCustomer eq 'amzn1.refund.abc123'
+  &$select=CreditMemoRequest,PurchaseOrderByCustomer
+
+POST /odata/v4/s4hana/checkDocumentPosting
+{ "lookups": [ { "allocNmbr": "11122222223333333", "refKey3": "X1Y2Z3" } ] }
+```
+
+| Resource | Backend (Accelerator Hub) |
+| --- | --- |
+| `A_SalesOrder` | `/sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder` |
+| `A_CreditMemoRequest` | `/sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV/A_CreditMemoRequest` |
+| `checkDocumentPosting` | SOAP RFC `ZAMAZON_DOCUMENT_POSTING` MODE=R |
+
+External CDS models live under `srv/external/` (replace with full EDMX via `cds import` from the Hub when you need more fields). Local auth: `alice` / `alice` includes `S4Hana.Read`. BTP: role collection **S4HanaReaders**.
+
 Query parameters match SP-API `listTransactions`, plus optional `timezone` (IANA id).  
 When `timezone` is omitted, timestamps stay in **UTC** (`...Z`).
 
@@ -298,6 +325,7 @@ cf deploy mta_archives/OTC_I011_AMZ_Transactions_Enricher_1.0.0.mtar
 Ensure destinations **`Amazon_SP_API`** and **`S425_ODATA`** exist in the subaccount. Assign role collections:
 - **AmazonTransactionsReaders** → `listTransactionsWithShippingAddress`
 - **AmazonTransactionsS4Reconcilers** → `listMissingTransactionsWithShippingAddress` (S/4 OData)
+- **S4HanaReaders** → `/odata/v4/s4hana` pass-through (`odataGet`, lookups, RFC check)
 
 Deploy binds **Destination**, **Connectivity** (for OnPremise S/4), **XSUAA**, and **Application Logging**. Health check: `GET /health` → `{ "status": "UP" }`.
 
