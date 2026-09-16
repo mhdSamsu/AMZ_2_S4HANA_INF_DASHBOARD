@@ -44,6 +44,9 @@ service API_CREDIT_MEMO_REQUEST_SRV {
         ReferenceSDDocumentCategory : String(4);
         AssignmentReference        : String(18);
         CreationDate               : Date;
+        /**
+         * Kept for CAP metadata; stripped before S/4 when the backend rejects it.
+         */
         CreationTime               : Time;
         LastChangeDateTime         : Timestamp;
         CreatedByUser              : String(12);

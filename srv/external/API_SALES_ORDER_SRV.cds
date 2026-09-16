@@ -54,6 +54,10 @@ service API_SALES_ORDER_SRV {
         AssignmentReference        : String(18);
         RequestedDeliveryDate      : Date;
         CreationDate               : Date;
+        /**
+         * Present in some Hub EDMX exports; this on-prem system rejects it in $select.
+         * Kept for CAP metadata compatibility; stripped before calling S/4.
+         */
         CreationTime               : Time;
         LastChangeDateTime         : Timestamp;
         CreatedByUser              : String(12);

@@ -104,6 +104,14 @@ POST /odata/v4/s4hana/checkDocumentPosting
 
 External CDS models live under `srv/external/` (replace with full EDMX via `cds import` from the Hub when you need more fields). Local auth: `alice` / `alice` includes `S4Hana.Read`. BTP: role collection **S4HanaReaders**.
 
+S/4 OData V2 `/Date(ms)/` values are normalized on read:
+- **Edm.Date** (`SalesOrderDate`, `CustomerPurchaseOrderDate`, …) → `YYYY-MM-DD`
+- **Timestamp** (`LastChangeDateTime`) → ISO DateTime in **`America/Los_Angeles`** (override with `timezone=`)
+
+List/count reads default to **today only** (`America/Los_Angeles`):  
+`CustomerPurchaseOrderDate` **and** `SalesOrderDate` (sales order) or `CreditMemoRequestDate` (credit memo).  
+Pass `currentDateOnly=false` to disable.
+
 Query parameters match SP-API `listTransactions`, plus optional `timezone` (IANA id).  
 When `timezone` is omitted, timestamps stay in **UTC** (`...Z`).
 

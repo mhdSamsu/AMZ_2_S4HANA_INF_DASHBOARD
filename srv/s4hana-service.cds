@@ -23,11 +23,13 @@ service S4HanaService @(
    * Accelerator Hub: GET /A_SalesOrder
    * Backend: /sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder
    *
+   * By default returns **today only** (America/Los_Angeles) where
+   * CustomerPurchaseOrderDate and SalesOrderDate both equal the current date.
+   * Opt out: currentDateOnly=false
+   *
    * Example:
-   *   GET /odata/v4/s4hana/A_SalesOrder
-   *     ?$filter=PurchaseOrderByCustomer eq '111-2222222-3333333-X1Y2Z3'
-   *     &$select=SalesOrder,PurchaseOrderByCustomer
-   *     &$top=10
+   *   GET /odata/v4/s4hana/A_SalesOrder?$top=10
+   *   GET /odata/v4/s4hana/A_SalesOrder?currentDateOnly=false&$top=10
    */
   @readonly
   entity A_SalesOrder as projection on S4SalesOrder.A_SalesOrder;
@@ -36,10 +38,9 @@ service S4HanaService @(
    * Accelerator Hub: GET /A_CreditMemoRequest
    * Backend: /sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV/A_CreditMemoRequest
    *
-   * Example:
-   *   GET /odata/v4/s4hana/A_CreditMemoRequest
-   *     ?$filter=PurchaseOrderByCustomer eq 'amzn1.refund.abc123'
-   *     &$select=CreditMemoRequest,PurchaseOrderByCustomer
+   * By default returns **today only** where CustomerPurchaseOrderDate and
+   * CreditMemoRequestDate both equal the current date.
+   * Opt out: currentDateOnly=false
    */
   @readonly
   entity A_CreditMemoRequest as projection on S4CreditMemo.A_CreditMemoRequest;

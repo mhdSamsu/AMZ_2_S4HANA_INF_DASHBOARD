@@ -141,52 +141,122 @@ export async function s4ODataGet(opts) {
   const odataPath = assertAllowedODataPath(path);
   const destination = await resolveDestination(destinationName);
   const sapClient = resolveSapClient(destination);
-  const queryObject = normalizeQuery(query);
+  let queryObject = normalizeQuery(query);
 
   // Translate CAP/OData V4 date literals to S/4 V2 datetime'…' in $filter.
   if (queryObject.$filter) {
     queryObject.$filter = toS4V2Filter(queryObject.$filter);
   }
+  queryObject = sanitizeODataQueryForS4(queryObject);
 
   const acceptHeader =
     accept ||
     (odataPath.includes('/$count') ? 'text/plain,application/json' : 'application/json');
 
-  // Build the query string ourselves. Passing $filter with spaces via `params`
-  // can trigger Node ERR_UNESCAPED_CHARACTERS in the Cloud SDK HTTP client.
-  const qs = serializeODataQuery({
-    ...(sapClient ? { 'sap-client': String(sapClient) } : {}),
-    ...queryObject
-  });
-  const url = qs ? `${odataPath}?${qs}` : odataPath;
+  // Retry when Gateway rejects an unknown $select property (release-dependent fields).
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const qs = serializeODataQuery({
+      ...(sapClient ? { 'sap-client': String(sapClient) } : {}),
+      ...queryObject
+    });
+    const url = qs ? `${odataPath}?${qs}` : odataPath;
 
-  try {
-    const response = await executeHttpRequest(
-      destination,
-      {
-        method: 'GET',
-        url,
-        headers: {
-          Accept: acceptHeader,
-          ...(sapClient ? { 'sap-client': String(sapClient) } : {})
+    try {
+      const response = await executeHttpRequest(
+        destination,
+        {
+          method: 'GET',
+          url,
+          headers: {
+            Accept: acceptHeader,
+            ...(sapClient ? { 'sap-client': String(sapClient) } : {})
+          },
+          timeout: timeoutMs
         },
-        timeout: timeoutMs
-      },
-      { fetchCsrfToken: false }
-    );
+        { fetchCsrfToken: false }
+      );
 
-    const status = response.status;
-    if (status < 200 || status >= 300) {
-      const err = new Error(`S/4HANA OData GET HTTP ${status}`);
-      err.code = 'S4_API_ERROR';
-      err.statusCode = status >= 400 && status < 600 ? status : 502;
-      throw err;
+      const status = response.status;
+      if (status < 200 || status >= 300) {
+        const err = new Error(`S/4HANA OData GET HTTP ${status}`);
+        err.code = 'S4_API_ERROR';
+        err.statusCode = status >= 400 && status < 600 ? status : 502;
+        err.response = response;
+        throw err;
+      }
+
+      return response.data ?? null;
+    } catch (error) {
+      const unknown = extractUnknownSelectSegment(error);
+      if (unknown && queryObject.$select) {
+        const next = removeSelectField(queryObject.$select, unknown);
+        if (next !== queryObject.$select) {
+          if (next) {
+            queryObject = { ...queryObject, $select: next };
+          } else {
+            const { $select, ...rest } = queryObject;
+            queryObject = rest;
+          }
+          continue;
+        }
+      }
+      rethrowS4Error(error);
     }
-
-    return response.data ?? null;
-  } catch (error) {
-    rethrowS4Error(error);
   }
+
+  const err = new Error('S/4HANA OData GET failed after $select retries');
+  err.code = 'S4_API_ERROR';
+  err.statusCode = 502;
+  throw err;
+}
+
+/**
+ * Drop CAP "select all" lists and fields known to be missing on some on-prem releases.
+ * @param {Record<string, string>} query
+ */
+export function sanitizeODataQueryForS4(query) {
+  const out = { ...query };
+  if (!out.$select) return out;
+
+  const drop = new Set([
+    'CreationTime' // not present on this system's A_SalesOrder / A_CreditMemoRequest
+  ]);
+  const fields = String(out.$select)
+    .split(',')
+    .map((s) => s.trim())
+    .filter((f) => f && !drop.has(f));
+
+  // CAP/OData console often $selects every modeled property; S/4 releases differ.
+  // Omitting $select returns the backend's native property set.
+  if (fields.length === 0 || fields.length > 25) {
+    delete out.$select;
+    return out;
+  }
+
+  out.$select = fields.join(',');
+  return out;
+}
+
+function extractUnknownSelectSegment(error) {
+  const body = error?.response?.data;
+  const text =
+    typeof body === 'string'
+      ? body
+      : body?.error?.message?.value ||
+        body?.error?.message ||
+        JSON.stringify(body || '');
+  const match = String(text).match(
+    /Resource not found for the segment '([^']+)'/i
+  );
+  return match ? match[1] : null;
+}
+
+function removeSelectField(select, field) {
+  return String(select || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((f) => f && f !== field)
+    .join(',');
 }
 
 /**

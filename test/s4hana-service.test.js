@@ -97,6 +97,99 @@ describe('toS4V2Filter', () => {
   });
 });
 
+describe('sanitizeODataQueryForS4', () => {
+  it('drops CreationTime and omits oversized $select lists', async () => {
+    const { sanitizeODataQueryForS4 } = await import('../srv/lib/s4/s4-http.js');
+    assert.equal(
+      sanitizeODataQueryForS4({
+        $select: 'SalesOrder,CreationTime,SoldToParty'
+      }).$select,
+      'SalesOrder,SoldToParty'
+    );
+    const many = Array.from({ length: 30 }, (_, i) => `F${i}`).join(',');
+    assert.equal(
+      sanitizeODataQueryForS4({ $select: many }).$select,
+      undefined
+    );
+  });
+});
+
+describe('formatODataDates', () => {
+  it('formats Edm.Date fields as YYYY-MM-DD and timestamps as DateTime', async () => {
+    const {
+      formatODataDates,
+      parseODataV2Date,
+      formatEdmDate,
+      DEFAULT_S4_RESPONSE_TIMEZONE
+    } = await import('../srv/lib/s4/s4-odata-dates.js');
+
+    assert.equal(DEFAULT_S4_RESPONSE_TIMEZONE, 'America/Los_Angeles');
+
+    // 2026-09-01T00:00:00.000Z calendar date
+    const dateOnlyMs = Date.UTC(2026, 8, 1);
+    assert.equal(formatEdmDate(new Date(dateOnlyMs)), '2026-09-01');
+
+    const instantMs = 1783521891490;
+    const parsed = parseODataV2Date(`/Date(${instantMs}+0000)/`);
+    assert.ok(parsed instanceof Date);
+    assert.equal(parsed.getTime(), instantMs);
+
+    const row = formatODataDates(
+      {
+        SalesOrder: '20000000',
+        SalesOrderDate: `/Date(${dateOnlyMs})/`,
+        CustomerPurchaseOrderDate: `/Date(${dateOnlyMs}+0000)/`,
+        LastChangeDateTime: `/Date(${instantMs}+0000)/`,
+        __metadata: { type: 'A_SalesOrderType' }
+      },
+      'America/Los_Angeles'
+    );
+
+    assert.equal(row.SalesOrder, '20000000');
+    assert.equal(row.SalesOrderDate, '2026-09-01');
+    assert.equal(row.CustomerPurchaseOrderDate, '2026-09-01');
+    assert.equal(row.__metadata.type, 'A_SalesOrderType');
+    assert.match(
+      row.LastChangeDateTime,
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/
+    );
+  });
+});
+
+describe('buildCurrentDateOnlyFilter', () => {
+  it('builds CustomerPurchaseOrderDate and document date eq today', async () => {
+    const {
+      buildCurrentDateOnlyFilter,
+      mergeWithCurrentDateFilter,
+      todayInTimezone
+    } = await import('../srv/lib/s4/s4-odata-dates.js');
+
+    const now = new Date('2026-09-16T20:00:00Z');
+    const day = todayInTimezone('America/Los_Angeles', now);
+    assert.equal(day, '2026-09-16');
+
+    assert.equal(
+      buildCurrentDateOnlyFilter('SalesOrderDate', 'America/Los_Angeles', now),
+      "CustomerPurchaseOrderDate eq datetime'2026-09-16T00:00:00' and SalesOrderDate eq datetime'2026-09-16T00:00:00'"
+    );
+    assert.equal(
+      buildCurrentDateOnlyFilter(
+        'CreditMemoRequestDate',
+        'America/Los_Angeles',
+        now
+      ),
+      "CustomerPurchaseOrderDate eq datetime'2026-09-16T00:00:00' and CreditMemoRequestDate eq datetime'2026-09-16T00:00:00'"
+    );
+    assert.equal(
+      mergeWithCurrentDateFilter(
+        "SoldToParty eq '1222689'",
+        buildCurrentDateOnlyFilter('SalesOrderDate', 'America/Los_Angeles', now)
+      ),
+      "(SoldToParty eq '1222689') and (CustomerPurchaseOrderDate eq datetime'2026-09-16T00:00:00' and SalesOrderDate eq datetime'2026-09-16T00:00:00')"
+    );
+  });
+});
+
 describe('S4PaymentPostingApi.checkLookups', () => {
   it('returns IT_RETURN fields per lookup', async () => {
     const api = new S4PaymentPostingApi(

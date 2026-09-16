@@ -10,6 +10,12 @@ import cds from '@sap/cds';
 import { getS4Config } from './s4-config.js';
 import { s4ODataGet, unwrapODataResults } from './s4-http.js';
 import { S4PaymentPostingApi } from './s4-payment-posting-api.js';
+import {
+  buildCurrentDateOnlyFilter,
+  formatODataDates,
+  mergeWithCurrentDateFilter,
+  resolveS4ResponseTimezone
+} from './s4-odata-dates.js';
 
 const LOG = cds.log('s4hana');
 
@@ -26,7 +32,11 @@ const ODATA_QUERY_KEYS = new Set([
   '$expand',
   '$inlinecount',
   '$format',
-  'sap-client'
+  '$count',
+  'sap-client',
+  'timezone',
+  'timeZone',
+  'currentDateOnly'
 ]);
 
 let shared;
@@ -54,7 +64,8 @@ export async function readSalesOrders(req) {
   return readEntity(req, {
     entityPath: SALES_ORDER_PATH,
     keyField: 'SalesOrder',
-    entityName: 'A_SalesOrder'
+    entityName: 'A_SalesOrder',
+    documentDateField: 'SalesOrderDate'
   });
 }
 
@@ -66,7 +77,8 @@ export async function readCreditMemos(req) {
   return readEntity(req, {
     entityPath: CREDIT_MEMO_PATH,
     keyField: 'CreditMemoRequest',
-    entityName: 'A_CreditMemoRequest'
+    entityName: 'A_CreditMemoRequest',
+    documentDateField: 'CreditMemoRequestDate'
   });
 }
 
@@ -104,16 +116,22 @@ export async function checkDocumentPosting(params = {}) {
 
 /**
  * @param {import('@sap/cds').Request} req
- * @param {{ entityPath: string, keyField: string, entityName: string }} opts
+ * @param {{
+ *   entityPath: string,
+ *   keyField: string,
+ *   entityName: string,
+ *   documentDateField: 'SalesOrderDate'|'CreditMemoRequestDate'
+ * }} opts
  */
 async function readEntity(req, opts) {
   const { config } = await getApis();
   const keyValue = req.data?.[opts.keyField];
   const isSingle = keyValue != null && String(keyValue) !== '';
-  const wantsCount = isCountRequest(req);
+  // /$count → count only.  ?$count=true → rows + @odata.count (not count-only).
+  const countOnly = isCountOnlyRequest(req);
+  const includeCount = wantsInlineCount(req);
+  const timeZone = resolveResponseTimezone(req);
 
-  // Collection browse without $filter/$top can time out or be rejected by Gateway.
-  // Cap open list reads; keyed reads and filtered calls stay as requested.
   const path = isSingle
     ? `${opts.entityPath}('${escapeODataKey(keyValue)}')`
     : opts.entityPath;
@@ -121,14 +139,27 @@ async function readEntity(req, opts) {
   const query = buildODataQuery(req, {
     isSingle,
     keyField: opts.keyField,
-    wantsCount
+    countOnly,
+    includeCount
   });
 
-  if (wantsCount) {
+  // Default: only today's CustomerPurchaseOrderDate + document date
+  // (SalesOrderDate / CreditMemoRequestDate). Opt out with currentDateOnly=false.
+  // Skip for single-key reads.
+  if (!isSingle && wantsCurrentDateOnly(req)) {
+    const dateFilter = buildCurrentDateOnlyFilter(
+      opts.documentDateField,
+      timeZone
+    );
+    query.$filter = mergeWithCurrentDateFilter(query.$filter, dateFilter);
+  }
+
+  if (countOnly) {
     const count = await fetchEntityCount(config, opts.entityPath, query.$filter);
     LOG.info(`${opts.entityName} $count completed`, {
       count,
-      hasFilter: Boolean(query.$filter)
+      hasFilter: Boolean(query.$filter),
+      currentDateOnly: !isSingle && wantsCurrentDateOnly(req)
     });
     // CAP OData adapter reads result.$count for /$count (not a bare number).
     return { $count: count };
@@ -148,17 +179,27 @@ async function readEntity(req, opts) {
       key: String(keyValue),
       found: Boolean(row)
     });
-    return row || null;
+    return row ? formatODataDates(row, timeZone) : null;
   }
 
   const rows = unwrapODataResults(payload);
+  if (includeCount) {
+    const inline = readInlineCount(payload);
+    rows.$count = inline != null ? inline : rows.length;
+  }
+
+  const formatted = formatODataDates(rows, timeZone);
+
   LOG.info(`${opts.entityName} query completed`, {
-    returned: rows.length,
+    returned: Array.isArray(formatted) ? formatted.length : 0,
     hasFilter: Boolean(query.$filter),
     hasSelect: Boolean(query.$select),
-    top: query.$top || null
+    top: query.$top || null,
+    count: includeCount ? rows.$count : undefined,
+    timeZone,
+    currentDateOnly: wantsCurrentDateOnly(req)
   });
-  return rows;
+  return formatted;
 }
 
 /**
@@ -178,7 +219,20 @@ function buildODataQuery(req, ctx) {
     if (!fromUrl.$format) {
       fromUrl.$format = 'json';
     }
+    // CAP/OData V4 $count=true → S/4 V2 $inlinecount=allpages (keep rows).
+    if (fromUrl.$count != null) {
+      delete fromUrl.$count;
+      if (ctx.includeCount && !ctx.countOnly) {
+        fromUrl.$inlinecount = 'allpages';
+      }
+    } else if (ctx.includeCount && !ctx.countOnly) {
+      fromUrl.$inlinecount = 'allpages';
+    }
     applyDefaultTop(fromUrl, ctx);
+    // Custom CAP query options — not forwarded to S/4 Gateway.
+    delete fromUrl.timezone;
+    delete fromUrl.timeZone;
+    delete fromUrl.currentDateOnly;
     return fromUrl;
   }
 
@@ -186,6 +240,9 @@ function buildODataQuery(req, ctx) {
   const select = req.query?.SELECT;
   if (!select) {
     applyDefaultTop(query, ctx);
+    if (ctx.includeCount && !ctx.countOnly) {
+      query.$inlinecount = 'allpages';
+    }
     return query;
   }
 
@@ -201,6 +258,7 @@ function buildODataQuery(req, ctx) {
       .filter(Boolean);
     // Avoid forwarding CAP's full-entity $select (every modeled column) —
     // let S/4 return defaults unless the caller narrowed columns via URL.
+    // URL $select from odataQueryFromHttp is preferred (handled above).
     if (names.length > 0 && names.length <= 12) {
       query.$select = names.join(',');
     }
@@ -231,22 +289,49 @@ function buildODataQuery(req, ctx) {
       .join(',');
   }
 
+  if (ctx.includeCount && !ctx.countOnly) {
+    query.$inlinecount = 'allpages';
+  }
+
   applyDefaultTop(query, ctx);
   return query;
 }
 
 /** Open list without $top can hang Gateway; default a safe page size. */
 function applyDefaultTop(query, ctx) {
-  if (ctx.isSingle || ctx.wantsCount) return;
+  if (ctx.isSingle || ctx.countOnly) return;
   if (query.$top != null && query.$top !== '') return;
   query.$top = '50';
 }
 
-function isCountRequest(req) {
-  if (req.query?.SELECT?.count === true) return true;
+/** GET …/EntitySet/$count — return count only. */
+function isCountOnlyRequest(req) {
   const httpReq = req.req || req._?.req || req.http?.req;
   const url = String(httpReq?.url || httpReq?.originalUrl || '');
   return /\/\$count(?:\?|$)/.test(url);
+}
+
+/** ?$count=true (or SELECT.count) — include @odata.count with the page of rows. */
+function wantsInlineCount(req) {
+  if (req.query?.SELECT?.count === true) return true;
+  const fromUrl = odataQueryFromHttp(req);
+  const flag = String(fromUrl.$count || '').toLowerCase();
+  return flag === 'true' || flag === '1';
+}
+
+function resolveResponseTimezone(req) {
+  const fromUrl = odataQueryFromHttp(req);
+  return resolveS4ResponseTimezone(fromUrl.timezone || fromUrl.timeZone);
+}
+
+/**
+ * Default true — restrict list/count to today's CustomerPurchaseOrderDate
+ * and SalesOrderDate / CreditMemoRequestDate. Pass currentDateOnly=false to disable.
+ */
+function wantsCurrentDateOnly(req) {
+  const fromUrl = odataQueryFromHttp(req);
+  const flag = String(fromUrl.currentDateOnly ?? 'true').toLowerCase();
+  return flag !== 'false' && flag !== '0' && flag !== 'no';
 }
 
 /**
