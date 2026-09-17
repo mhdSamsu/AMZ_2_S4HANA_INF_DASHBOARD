@@ -69,6 +69,12 @@
   ],
   "authorities-inheritance": false,
   "oauth2-configuration": {
-    "credential-types": ["binding-secret", "x509"]
+    "credential-types": ["binding-secret", "x509"],
+    "redirect-uris": [
+      "https://*.cfapps.us10.hana.ondemand.com/**",
+      "https://*.cfapps.us10-001.hana.ondemand.com/**",
+      "http://localhost:4004/**",
+      "http://localhost:5000/**"
+    ]
   }
 }

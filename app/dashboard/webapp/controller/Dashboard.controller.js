@@ -54,29 +54,21 @@ sap.ui.define([
       kpi.setProperty("/error", "");
 
       try {
+        const headers = this._kpiHeaders();
         const [soRes, cmRes, dgRes] = await Promise.all([
           fetch(`${SO_KPI_PATH}${params}`, {
             method: "GET",
-            headers: {
-              Accept: "application/json",
-              Authorization: "Basic " + btoa("alice:alice")
-            },
+            headers,
             credentials: "same-origin"
           }),
           fetch(`${CM_KPI_PATH}${params}`, {
             method: "GET",
-            headers: {
-              Accept: "application/json",
-              Authorization: "Basic " + btoa("alice:alice")
-            },
+            headers,
             credentials: "same-origin"
           }),
           fetch(`${DG_KPI_PATH}${dgParams}`, {
             method: "GET",
-            headers: {
-              Accept: "application/json",
-              Authorization: "Basic " + btoa("alice:alice")
-            },
+            headers,
             credentials: "same-origin"
           })
         ]);
@@ -104,6 +96,14 @@ sap.ui.define([
       } finally {
         kpi.setProperty("/busy", false);
       }
+    },
+
+    _kpiHeaders() {
+      const headers = { Accept: "application/json" };
+      if (/^localhost$|^127\.0\.0\.1$/i.test(window.location.hostname)) {
+        headers.Authorization = "Basic " + btoa("alice:alice");
+      }
+      return headers;
     },
 
     _toIsoDate(value) {
