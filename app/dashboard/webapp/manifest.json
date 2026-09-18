@@ -39,7 +39,8 @@
         "sap.m": {},
         "sap.f": {},
         "sap.ui.core": {},
-        "sap.ui.layout": {}
+        "sap.ui.layout": {},
+        "sap.ui.export": {}
       }
     },
     "routing": {
@@ -56,19 +57,28 @@
           "pattern": "",
           "name": "dashboard",
           "target": "dashboard"
+        },
+        {
+          "pattern": "exceptions",
+          "name": "exceptions",
+          "target": "exceptions"
         }
       ],
       "targets": {
         "dashboard": {
           "viewId": "dashboard",
           "viewName": "Dashboard"
+        },
+        "exceptions": {
+          "viewId": "exceptions",
+          "viewName": "Exceptions"
         }
       }
     },
     "resources": {
       "css": [
         {
-          "uri": "css/style.css?v=20260917c"
+          "uri": "css/style.css?v=20260918a"
         }
       ]
     }

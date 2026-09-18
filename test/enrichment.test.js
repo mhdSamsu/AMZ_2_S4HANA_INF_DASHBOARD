@@ -238,6 +238,16 @@ describe('log sanitizers', () => {
       'S4_API_ERROR'
     );
   });
+
+  it('redacts LWA token error messages', () => {
+    assert.equal(
+      sanitizeErrorMessageForLog({
+        code: 'LWA_TOKEN_ERROR',
+        message: 'Failed to obtain LWA access token (HTTP 401)'
+      }),
+      'LWA_TOKEN_ERROR'
+    );
+  });
 });
 
 describe('enrichTransactions', () => {

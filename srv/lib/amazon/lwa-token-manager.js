@@ -5,6 +5,10 @@
  * Caches the token in memory and refreshes shortly before expiry.
  * Credentials are never written to logs.
  */
+import cds from '@sap/cds';
+
+const LOG = cds.log('amazon-lwa');
+
 export class LwaTokenManager {
   #tokenUrl;
   #clientId;
@@ -73,10 +77,21 @@ export class LwaTokenManager {
 
     if (!response.ok) {
       // Do not echo response body — may contain sensitive diagnostics
-      throw Object.assign(new Error('Failed to obtain LWA access token'), {
-        statusCode: response.status,
-        code: 'LWA_TOKEN_ERROR'
+      LOG.error('LWA token request rejected', {
+        tokenUrl: this.#tokenUrl,
+        httpStatus: response.status,
+        hasClientId: Boolean(this.#clientId),
+        hasClientSecret: Boolean(this.#clientSecret),
+        hasRefreshToken: Boolean(this.#refreshToken),
+        refreshTokenLength: this.#refreshToken ? String(this.#refreshToken).length : 0
       });
+      throw Object.assign(
+        new Error(`Failed to obtain LWA access token (HTTP ${response.status})`),
+        {
+          statusCode: response.status,
+          code: 'LWA_TOKEN_ERROR'
+        }
+      );
     }
 
     const payload = await response.json();

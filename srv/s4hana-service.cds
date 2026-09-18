@@ -111,6 +111,7 @@ service S4HanaService @(
    *   1. All matching sales orders — count + TotalNetAmount
    *   2. Delivery block 62 — DeliveryBlockReason eq '62'
    *   3. Open — OverallSDProcessStatus eq 'A'
+   *   4. Amount mismatch — Amazon vs S/4 (dashboard KPI 4 via getAmazonS4ExceptionKpis)
    *
    * Example:
    *   GET /odata/v4/s4hana/getAmazonSalesOrderKpis()
@@ -147,6 +148,7 @@ service S4HanaService @(
    *   1. All matching credit memos — count + TotalNetAmount
    *   2. Billing block 02 — HeaderBillingBlockReason eq '02'
    *   3. Open — OverallSDProcessStatus eq 'A'
+   *   4. Amount mismatch — Amazon vs S/4 (dashboard KPI 4 via getAmazonS4ExceptionKpis)
    *
    * Example:
    *   GET /odata/v4/s4hana/getAmazonCreditMemoKpis(calendarDate='2026-09-01')

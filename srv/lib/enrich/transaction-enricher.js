@@ -45,7 +45,11 @@ import {
   collectReleasedPaymentLookups,
   filterMissingTransactions
 } from '../s4/s4-sales-order-match.js';
-import { formatTimestamp, resolveTimezone } from './timezone.js';
+import { calendarDayRange, formatTimestamp, resolveTimezone } from './timezone.js';
+import { buildAmazonS4ExceptionRows, aggregateAmountMismatchKpis } from '../s4/s4-exception-rows.js';
+
+const DEFAULT_MARKETPLACE_ID = 'ATVPDKIKX0DER';
+const DEFAULT_DASHBOARD_TIMEZONE = 'America/Los_Angeles';
 
 const LOG = cds.log('amazon-transactions');
 
@@ -132,6 +136,147 @@ export async function listMissingTransactionsWithShippingAddress(
   options = {}
 ) {
   return runEnrichment(rawParams, options, { missingOnly: true });
+}
+
+/**
+ * Amazon Shipment/Refund vs S/4 exceptions for one calendar day.
+ * Skips address lookup and payment RFC (document presence + amount only).
+ */
+export async function listAmazonS4Exceptions(rawParams, options = {}) {
+  const processStartMs = Date.now();
+  const {
+    financesApi,
+    s4SalesOrderApi,
+    s4CreditMemoApi,
+    timezone: configuredTimezone
+  } = await getServices();
+
+  const timeZone = resolveRequestTimezone(
+    {
+      timezone:
+        rawParams?.timezone || rawParams?.timeZone || configuredTimezone || DEFAULT_DASHBOARD_TIMEZONE
+    },
+    configuredTimezone || DEFAULT_DASHBOARD_TIMEZONE
+  );
+
+  const marketplaceId =
+    String(rawParams?.marketplaceId || '').trim() || DEFAULT_MARKETPLACE_ID;
+
+  let postedAfter = rawParams?.postedAfter;
+  let postedBefore = rawParams?.postedBefore;
+  let calendarDate = String(rawParams?.calendarDate || '').trim().slice(0, 10);
+
+  if (!postedAfter) {
+    if (!calendarDate) {
+      const nowParts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: timeZone || 'UTC',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(new Date());
+      const byType = Object.fromEntries(nowParts.map((p) => [p.type, p.value]));
+      calendarDate = `${byType.year}-${byType.month}-${byType.day}`;
+    }
+    const range = calendarDayRange(calendarDate, timeZone);
+    postedAfter = range.postedAfter.toISOString();
+    postedBefore = range.postedBefore.toISOString();
+    calendarDate = range.calendarDate;
+  } else if (!calendarDate) {
+    calendarDate = String(postedAfter).slice(0, 10);
+  }
+
+  const clamped = clampPostedRangeToAmazon(postedAfter, postedBefore);
+  postedAfter = clamped.postedAfter;
+  postedBefore = clamped.postedBefore;
+
+  const params = validateListTransactionsParams(
+    {
+      postedAfter,
+      postedBefore,
+      marketplaceId,
+      transactionTypes: rawParams?.transactionTypes || 'Shipment,Refund',
+      timezone: timeZone
+    },
+    { timeZone }
+  );
+
+  const processStart = formatTimestamp(processStartMs, timeZone);
+  let stepStartMs = Date.now();
+  const keepTransaction = createTransactionKeepFilter({
+    transactionTypes: params.transactionTypes,
+    accountType: params.accountType
+  });
+  const { transactions, financesTransactionsSeen } = await financesApi.listAllTransactions(
+    params,
+    { keepTransaction }
+  );
+  logStepCompleted('Pull Transactions', stepStartMs, timeZone, {
+    financesTransactions: financesTransactionsSeen,
+    transactionCount: transactions.length
+  });
+
+  stepStartMs = Date.now();
+  const shipmentRefs = collectShipmentCustomerReferences(transactions);
+  const refundIds = collectRefundLookupKeys(transactions);
+  const [salesOrders, creditMemos] = await Promise.all([
+    s4SalesOrderApi.findByCustomerReferences(shipmentRefs),
+    s4CreditMemoApi.findByCustomerReferences(refundIds)
+  ]);
+  const items = buildAmazonS4ExceptionRows(transactions, salesOrders, creditMemos);
+  const amountMismatchCount = items.filter((r) => r.category === 'AMOUNT_MISMATCH').length;
+  const missingOrderCount = items.filter((r) => r.category === 'MISSING_ORDER').length;
+  const missingRefundCount = items.filter((r) => r.category === 'MISSING_REFUND').length;
+  logStepCompleted('Match S/4 exceptions', stepStartMs, timeZone, {
+    s4ShipmentRefs: shipmentRefs.length,
+    s4RefundRefs: refundIds.length,
+    s4SalesOrders: salesOrders.length,
+    s4CreditMemos: creditMemos.length,
+    exceptionCount: items.length,
+    amountMismatchCount,
+    missingOrderCount,
+    missingRefundCount
+  });
+
+  if (typeof options.onMetrics === 'function') {
+    options.onMetrics({
+      financesTransactions: financesTransactionsSeen,
+      s4ShipmentRefs: shipmentRefs.length,
+      s4RefundRefs: refundIds.length,
+      s4SalesOrders: salesOrders.length,
+      s4CreditMemos: creditMemos.length,
+      exceptionCount: items.length
+    });
+  }
+
+  const processEndMs = Date.now();
+  return {
+    calendarDate,
+    marketplaceId,
+    timezone: timeZone,
+    postedAfter: formatTimestamp(params.postedAfter, timeZone),
+    postedBefore: formatTimestamp(params.postedBefore, timeZone),
+    amountMismatchCount,
+    missingOrderCount,
+    missingRefundCount,
+    items,
+    processStart,
+    processEnd: formatTimestamp(processEndMs, timeZone),
+    processTime: `${processEndMs - processStartMs}ms`
+  };
+}
+
+export async function listAmazonS4ExceptionKpis(rawParams, options = {}) {
+  const result = await listAmazonS4Exceptions(rawParams, options);
+  const kpis = aggregateAmountMismatchKpis(result.items);
+  return {
+    calendarDate: result.calendarDate,
+    marketplaceId: result.marketplaceId,
+    timezone: result.timezone,
+    postedAfter: result.postedAfter,
+    postedBefore: result.postedBefore,
+    processTime: result.processTime,
+    ...kpis
+  };
 }
 
 async function runEnrichment(rawParams, options, { missingOnly }) {
@@ -295,4 +440,21 @@ function logStepCompleted(step, startedAtMs, timeZone, fields = {}) {
     elapsedMs,
     duration: `${elapsedMs}ms`
   });
+}
+
+/** Amazon listTransactions requires postedBefore more than two minutes in the past. */
+function clampPostedRangeToAmazon(postedAfter, postedBefore) {
+  const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
+  const after = new Date(postedAfter);
+  let before = new Date(postedBefore);
+  if (Number.isNaN(after.getTime()) || Number.isNaN(before.getTime())) {
+    return { postedAfter, postedBefore };
+  }
+  if (before.getTime() > twoMinutesAgo) {
+    before = new Date(twoMinutesAgo);
+  }
+  return {
+    postedAfter: after.toISOString(),
+    postedBefore: before.toISOString()
+  };
 }

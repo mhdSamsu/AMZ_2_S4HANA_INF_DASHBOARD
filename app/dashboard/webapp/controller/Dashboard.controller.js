@@ -10,6 +10,9 @@ sap.ui.define([
   const SO_KPI_PATH = "/odata/v4/s4hana/getAmazonSalesOrderKpis";
   const CM_KPI_PATH = "/odata/v4/s4hana/getAmazonCreditMemoKpis";
   const DG_KPI_PATH = "/odata/v4/s4hana/getAmazonPaymentDocumentDgKpis";
+  const EX_KPI_PATH = "/odata/v4/amazon-transactions/getAmazonS4ExceptionKpis";
+  const MARKETPLACE_ID = "ATVPDKIKX0DER";
+  const TIMEZONE = "America/Los_Angeles";
 
   return Controller.extend("amz.dashboard.controller.Dashboard", {
     onInit() {
@@ -24,6 +27,10 @@ sap.ui.define([
         pattern: "yyyy-MM-dd"
       });
       this.loadKpis();
+    },
+
+    onOpenExceptions() {
+      this.getOwnerComponent().getRouter().navTo("exceptions");
     },
 
     onRefresh() {
@@ -49,13 +56,17 @@ sap.ui.define([
       const dgParams =
         `(createdByUser='${String(createdByUser).replace(/'/g, "''")}',` +
         `calendarDate='${calendarDate}')`;
+      const exParams =
+        `(calendarDate='${calendarDate}',` +
+        `marketplaceId='${MARKETPLACE_ID}',` +
+        `timezone='${TIMEZONE}')`;
 
       kpi.setProperty("/busy", true);
       kpi.setProperty("/error", "");
 
       try {
         const headers = this._kpiHeaders();
-        const [soRes, cmRes, dgRes] = await Promise.all([
+        const [soRes, cmRes, dgRes, exRes] = await Promise.all([
           fetch(`${SO_KPI_PATH}${params}`, {
             method: "GET",
             headers,
@@ -67,6 +78,11 @@ sap.ui.define([
             credentials: "same-origin"
           }),
           fetch(`${DG_KPI_PATH}${dgParams}`, {
+            method: "GET",
+            headers,
+            credentials: "same-origin"
+          }),
+          fetch(`${EX_KPI_PATH}${exParams}`, {
             method: "GET",
             headers,
             credentials: "same-origin"
@@ -89,6 +105,11 @@ sap.ui.define([
         this._applySalesOrderKpis(kpi, soData);
         this._applyCreditMemoKpis(kpi, cmData);
         this._applyPaymentDgKpis(kpi, dgData);
+        if (exRes.ok) {
+          this._applyExceptionKpis(kpi, await exRes.json());
+        } else {
+          this._applyExceptionKpis(kpi, {});
+        }
       } catch (error) {
         const message = error?.message || "Failed to load KPIs";
         kpi.setProperty("/error", message);
@@ -169,6 +190,17 @@ sap.ui.define([
         shares.barBlocked,
         shares.barOpen,
         shares.barOther
+      );
+    },
+
+    _applyExceptionKpis(kpi, data) {
+      kpi.setProperty(
+        "/soAmountMismatch",
+        this._formatSlice(data.salesOrderAmountMismatch || {})
+      );
+      kpi.setProperty(
+        "/cmAmountMismatch",
+        this._formatSlice(data.creditMemoAmountMismatch || {})
       );
     },
 

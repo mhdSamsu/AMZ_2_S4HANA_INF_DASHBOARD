@@ -3,7 +3,9 @@
 import cds from '@sap/cds';
 import {
   listTransactionsWithShippingAddress,
-  listMissingTransactionsWithShippingAddress
+  listMissingTransactionsWithShippingAddress,
+  listAmazonS4Exceptions,
+  listAmazonS4ExceptionKpis
 } from './lib/enrich/transaction-enricher.js';
 
 const LOG = cds.log('amazon-transactions');
@@ -26,6 +28,14 @@ export default class AmazonTransactionsService extends cds.ApplicationService {
         'listMissingTransactionsWithShippingAddress',
         listMissingTransactionsWithShippingAddress
       )
+    );
+
+    this.on('getAmazonS4Exceptions', (req) =>
+      handleExceptions(req, 'getAmazonS4Exceptions', listAmazonS4Exceptions)
+    );
+
+    this.on('getAmazonS4ExceptionKpis', (req) =>
+      handleExceptions(req, 'getAmazonS4ExceptionKpis', listAmazonS4ExceptionKpis)
     );
 
     return super.init();
@@ -93,6 +103,44 @@ async function handleList(req, operationName, runner) {
   }
 }
 
+async function handleExceptions(req, operationName, runner) {
+  const params = req.data || {};
+  let metrics = null;
+  try {
+    const result = await runner(params, {
+      onMetrics: (value) => {
+        metrics = value;
+      }
+    });
+    LOG.info(`${operationName} completed`, {
+      request: requestParamsForLog(params),
+      calendarDate: result.calendarDate,
+      amountMismatchCount: result.amountMismatchCount,
+      missingOrderCount: result.missingOrderCount,
+      missingRefundCount: result.missingRefundCount,
+      salesOrderMismatchCount: result.salesOrderAmountMismatch?.count,
+      creditMemoMismatchCount: result.creditMemoAmountMismatch?.count,
+      exceptionCount: result.items?.length,
+      processTime: result.processTime,
+      timezone: result.timezone,
+      s4ShipmentRefs: metrics?.s4ShipmentRefs,
+      s4RefundRefs: metrics?.s4RefundRefs,
+      s4SalesOrders: metrics?.s4SalesOrders,
+      s4CreditMemos: metrics?.s4CreditMemos
+    });
+    return result;
+  } catch (error) {
+    LOG.error(`${operationName} failed`, {
+      request: requestParamsForLog(params),
+      code: error.code || 'UNEXPECTED_ERROR',
+      statusCode: error.statusCode || 500,
+      message: sanitizeErrorMessageForLog(error),
+      addressMetrics: sanitizeMetricsForLog(metrics)
+    });
+    return mapErrorToCds(req, error);
+  }
+}
+
 /** Drop order ID lists and other high-cardinality identifiers from logs. */
 export function sanitizeMetricsForLog(metrics) {
   if (!metrics || typeof metrics !== 'object') {
@@ -114,7 +162,8 @@ export function sanitizeErrorMessageForLog(error) {
     code === 'S4_TLS_CONFIG_ERROR' ||
     code === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
     code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
-    code === 'DEPTH_ZERO_SELF_SIGNED_CERT'
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    code === 'LWA_TOKEN_ERROR'
   ) {
     return code;
   }
@@ -128,6 +177,7 @@ export function sanitizeErrorMessageForLog(error) {
 /** Request params for completion/error logs (omit undefined). */
 export function requestParamsForLog(params = {}) {
   const {
+    calendarDate,
     postedAfter,
     postedBefore,
     marketplaceId,
@@ -143,6 +193,7 @@ export function requestParamsForLog(params = {}) {
   } = params;
   return Object.fromEntries(
     Object.entries({
+      calendarDate,
       postedAfter,
       postedBefore,
       marketplaceId,
@@ -172,6 +223,13 @@ function mapErrorToCds(req, error) {
 
   if (status === 400 || code === 'VALIDATION_ERROR') {
     return req.error(400, error.message, code);
+  }
+  if (code === 'LWA_TOKEN_ERROR') {
+    return req.error(
+      502,
+      'Amazon Login with Amazon token request failed. Check destination Amazon_SP_API (LWA client id, client secret, REFRESH_TOKEN).',
+      code
+    );
   }
   if (status === 401 || status === 403) {
     return req.error(403, 'Not authorized to call Amazon SP-API.', code);

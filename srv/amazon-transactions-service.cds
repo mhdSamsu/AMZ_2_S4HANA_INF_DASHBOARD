@@ -265,6 +265,82 @@ service AmazonTransactionsService @(
    *
    * Requires scope AmazonTransactions.S4Reconcile.Read (S/4 OData via destination).
    */
+  type AmazonS4ExceptionRow {
+    category          : String;
+    categoryLabel     : String;
+    transactionType   : String;
+    transactionId     : String;
+    orderId           : String;
+    documentId        : String;
+    amazonAmount      : Decimal(15, 2);
+    s4Amount          : Decimal(15, 2);
+    currency          : String(3);
+    transactionStatus : String;
+    postedDate        : String;
+    s4Document        : String;
+  }
+
+  type AmazonS4ExceptionsResult {
+    calendarDate          : String;
+    marketplaceId         : String;
+    timezone              : String;
+    postedAfter           : String;
+    postedBefore          : String;
+    amountMismatchCount   : Integer;
+    missingOrderCount     : Integer;
+    missingRefundCount    : Integer;
+    items                 : many AmazonS4ExceptionRow;
+    processStart          : String;
+    processEnd            : String;
+    processTime           : String;
+  }
+
+  /**
+   * One calendar day of Amazon Shipment/Refund vs S/4 exceptions:
+   * missing sales order, missing credit memo, or amount mismatch.
+   * Requires AmazonTransactions.S4Reconcile.Read.
+   */
+  @(requires: 'AmazonTransactions.S4Reconcile.Read')
+  function getAmazonS4Exceptions(
+    calendarDate    : String,
+    marketplaceId   : String,
+    timezone        : String,
+    postedAfter     : String,
+    postedBefore    : String,
+    transactionTypes : String
+  ) returns AmazonS4ExceptionsResult;
+
+  type AmazonS4ExceptionKpiSlice {
+    count       : Integer;
+    totalAmount : Decimal(15, 2);
+    currency    : String(3);
+  }
+
+  type AmazonS4ExceptionKpisResult {
+    calendarDate                : String;
+    marketplaceId               : String;
+    timezone                    : String;
+    postedAfter                 : String;
+    postedBefore                : String;
+    processTime                 : String;
+    salesOrderAmountMismatch    : AmazonS4ExceptionKpiSlice;
+    creditMemoAmountMismatch    : AmazonS4ExceptionKpiSlice;
+  }
+
+  /**
+   * Dashboard KPI 4: amount-mismatch count + Amazon amount
+   * for shipments (sales orders) and refunds (credit memos).
+   */
+  @(requires: 'AmazonTransactions.S4Reconcile.Read')
+  function getAmazonS4ExceptionKpis(
+    calendarDate     : String,
+    marketplaceId    : String,
+    timezone         : String,
+    postedAfter      : String,
+    postedBefore     : String,
+    transactionTypes : String
+  ) returns AmazonS4ExceptionKpisResult;
+
   @(requires: 'AmazonTransactions.S4Reconcile.Read')
   function listMissingTransactionsWithShippingAddress(
     postedAfter            : String,

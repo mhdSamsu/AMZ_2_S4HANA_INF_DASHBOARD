@@ -172,7 +172,7 @@ GET /odata/v4/s4hana/getAmazonCreditMemoKpis(soldToParty='1222689',createdByUser
 GET /odata/v4/s4hana/getAmazonPaymentDocumentDgKpis(createdByUser='INF_AMZN_QS4',calendarDate='2026-09-16')
 ```
 
-External CDS models live under `srv/external/` (replace with full EDMX via `cds import` from the Hub when you need more fields). Local auth: `alice` / `alice` includes `S4Hana.Read`. BTP: role collection **S4HanaReaders**.
+External CDS models live under `srv/external/` (replace with full EDMX via `cds import` from the Hub when you need more fields). Local auth: `alice` / `alice` includes `S4Hana.Read`. BTP: **OTC_I011_AMZ_Transactions_Enricher_DashboardUsers** (UI) or **OTC_I011_AMZ_Transactions_Enricher_S4HanaReaders** / **OTC_I011_AMZ_Transactions_Enricher_ServiceUsers** (service).
 
 S/4 OData V2 `/Date(ms)/` values are normalized on read:
 - **Edm.Date** (`SalesOrderDate`, `CustomerPurchaseOrderDate`, …) → `YYYY-MM-DD`
@@ -401,9 +401,15 @@ cf deploy mta_archives/OTC_I011_AMZ_Transactions_Enricher_1.0.0.mtar
 ```
 
 Ensure destinations **`Amazon_SP_API`** and **`S425_ODATA`** exist in the subaccount. Assign role collections:
-- **AmazonTransactionsReaders** → `listTransactionsWithShippingAddress`
-- **AmazonTransactionsS4Reconcilers** → `listMissingTransactionsWithShippingAddress` (S/4 OData)
-- **S4HanaReaders** → `/odata/v4/s4hana` pass-through (`odataGet`, lookups, RFC check)
+
+**Service (CAP APIs / integration users)**
+- **OTC_I011_AMZ_Transactions_Enricher_Readers** → `listTransactionsWithShippingAddress`
+- **OTC_I011_AMZ_Transactions_Enricher_S4Reconcilers** → `listMissingTransactionsWithShippingAddress`
+- **OTC_I011_AMZ_Transactions_Enricher_S4HanaReaders** → `/odata/v4/s4hana` pass-through and KPI functions
+- **OTC_I011_AMZ_Transactions_Enricher_ServiceUsers** → all three service roles above
+
+**UI (Amazon Interface Dashboard App Router)**
+- **OTC_I011_AMZ_Transactions_Enricher_DashboardUsers** → open the dashboard app and call SO/CM/DG KPIs (`S4Hana.Read`)
 
 Deploy binds **Destination**, **Connectivity** (for OnPremise S/4), **XSUAA**, and **Application Logging**. Health check: `GET /health` → `{ "status": "UP" }`.
 

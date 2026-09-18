@@ -42,7 +42,7 @@ export class S4SalesOrderApi {
       const chunk = refs.slice(i, i + batchSize);
       queries.push({
         $format: 'json',
-        $select: `SalesOrder,${field}`,
+        $select: `SalesOrder,${field},TotalNetAmount,TransactionCurrency`,
         $filter: odataInFilter(field, chunk)
       });
     }
@@ -62,7 +62,12 @@ export class S4SalesOrderApi {
           customerReference:
             row?.[field] === undefined || row?.[field] === null
               ? ''
-              : String(row[field])
+              : String(row[field]),
+          totalAmount: toAmount(row?.TotalNetAmount),
+          currency:
+            row?.TransactionCurrency != null && row.TransactionCurrency !== ''
+              ? String(row.TransactionCurrency)
+              : 'USD'
         }))
       );
     } catch (error) {
@@ -99,4 +104,12 @@ function uniqueNonEmpty(values) {
     }
   }
   return [...set];
+}
+
+function toAmount(value) {
+  if (value == null || value === '') {
+    return 0;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
 }

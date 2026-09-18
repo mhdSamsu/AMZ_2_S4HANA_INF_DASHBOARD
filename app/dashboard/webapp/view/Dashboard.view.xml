@@ -45,6 +45,11 @@
                   tooltip="Filter SalesOrderDate / CreditMemoRequestDate" />
               </VBox>
               <Button
+                icon="sap-icon://alert"
+                text="Exceptions"
+                press=".onOpenExceptions"
+                tooltip="Amount mismatch, missing order, missing refund" />
+              <Button
                 icon="sap-icon://refresh"
                 text="Refresh"
                 type="Emphasized"
@@ -82,7 +87,7 @@
                 tooltip="{kpi>/filterDescription}" />
             </HBox>
 
-            <l:Grid defaultSpan="L4 M4 S12" hSpacing="0.5" vSpacing="0.5" class="amzDashGrid">
+            <l:Grid defaultSpan="L3 M6 S12" hSpacing="0.5" vSpacing="0.5" class="amzDashGrid">
               <f:Card class="amzKpiCard amzKpiCardPrimary">
                 <f:header>
                   <f:cards.Header
@@ -160,6 +165,32 @@
                   </VBox>
                 </f:content>
               </f:Card>
+
+              <f:Card class="amzKpiCard amzKpiCardMismatch">
+                <f:header>
+                  <f:cards.Header
+                    title="Amount mismatch"
+                    subtitle="Amazon vs S/4 sales order amount"
+                    statusText="KPI 4" />
+                </f:header>
+                <f:content>
+                  <VBox class="amzKpiBody">
+                    <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                      <VBox>
+                        <Text text="{kpi>/soAmountMismatch/amountDisplay}" class="amzKpiAmount" />
+                        <Text text="Amazon amount" class="amzKpiAmountLabel" />
+                      </VBox>
+                      <HBox alignItems="End" class="amzKpiFooter">
+                        <VBox alignItems="End">
+                          <Text text="{kpi>/soAmountMismatch/countDisplay}" class="amzKpiCount" textAlign="End" />
+                          <Text text="Mismatch count" class="amzKpiCountLabel" textAlign="End" />
+                        </VBox>
+                        <core:Icon src="sap-icon://alert" class="amzKpiGlyph amzKpiGlyphMismatch" />
+                      </HBox>
+                    </HBox>
+                  </VBox>
+                </f:content>
+              </f:Card>
             </l:Grid>
 
             <f:Card class="amzComposeCard">
@@ -208,7 +239,7 @@
                 tooltip="{kpi>/cmFilterDescription}" />
             </HBox>
 
-            <l:Grid defaultSpan="L4 M4 S12" hSpacing="0.5" vSpacing="0.5" class="amzDashGrid">
+            <l:Grid defaultSpan="L3 M6 S12" hSpacing="0.5" vSpacing="0.5" class="amzDashGrid">
               <f:Card class="amzKpiCard amzKpiCardPrimary">
                 <f:header>
                   <f:cards.Header
@@ -281,6 +312,32 @@
                           <Text text="Open credit memo count" class="amzKpiCountLabel" textAlign="End" />
                         </VBox>
                         <core:Icon src="sap-icon://pending" class="amzKpiGlyph amzKpiGlyphOpen" />
+                      </HBox>
+                    </HBox>
+                  </VBox>
+                </f:content>
+              </f:Card>
+
+              <f:Card class="amzKpiCard amzKpiCardMismatch">
+                <f:header>
+                  <f:cards.Header
+                    title="Amount mismatch"
+                    subtitle="Amazon vs S/4 credit memo amount"
+                    statusText="KPI 4" />
+                </f:header>
+                <f:content>
+                  <VBox class="amzKpiBody">
+                    <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                      <VBox>
+                        <Text text="{kpi>/cmAmountMismatch/amountDisplay}" class="amzKpiAmount" />
+                        <Text text="Amazon amount" class="amzKpiAmountLabel" />
+                      </VBox>
+                      <HBox alignItems="End" class="amzKpiFooter">
+                        <VBox alignItems="End">
+                          <Text text="{kpi>/cmAmountMismatch/countDisplay}" class="amzKpiCount" textAlign="End" />
+                          <Text text="Mismatch count" class="amzKpiCountLabel" textAlign="End" />
+                        </VBox>
+                        <core:Icon src="sap-icon://alert" class="amzKpiGlyph amzKpiGlyphMismatch" />
                       </HBox>
                     </HBox>
                   </VBox>
