@@ -1,0 +1,175 @@
+<mvc:View
+  controllerName="amz.dashboard.controller.Exceptions"
+  xmlns:mvc="sap.ui.core.mvc"
+  xmlns="sap.m"
+  xmlns:core="sap.ui.core"
+  displayBlock="true"
+  height="100%">
+  <Page
+    id="exceptionsPage"
+    showHeader="false"
+    enableScrolling="true"
+    class="amzDashPage amzExceptionsPage"
+    busy="{exceptions>/busy}"
+    busyIndicatorDelay="0">
+
+    <content>
+      <VBox class="amzDashShell amzExceptionsShell" height="100%" renderType="Bare">
+
+        <VBox class="amzDashHero">
+          <HBox justifyContent="SpaceBetween" alignItems="Center" wrap="Wrap" class="amzDashHeroInner">
+            <VBox class="amzDashHeroText">
+              <Text text="Nordic Naturals · Amazon Channel" class="amzDashEyebrow" />
+              <Title text="Amazon vs S/4 Exceptions" level="H1" class="amzDashTitle" />
+              <Text
+                text="Amount mismatch, missing sales order, and missing credit memo for one calendar day."
+                class="amzDashSubtitle" />
+            </VBox>
+            <HBox alignItems="End" class="amzDashActions" wrap="Wrap">
+              <VBox class="amzDashMeta">
+                <Label text="Calendar date" class="amzDashMetaLabel" />
+                <DatePicker
+                  id="exceptionsCalendarDate"
+                  value="{
+                    path: 'kpi>/calendarDate',
+                    type: 'sap.ui.model.type.Date',
+                    formatOptions: { pattern: 'yyyy-MM-dd', UTC: false }
+                  }"
+                  displayFormat="MMM d, y"
+                  width="10rem"
+                  change=".onCalendarDateChange"
+                  class="amzDashDatePicker" />
+              </VBox>
+              <Button
+                icon="sap-icon://nav-back"
+                text="Dashboard"
+                press=".onNavBack" />
+              <Button
+                icon="sap-icon://refresh"
+                text="Refresh"
+                type="Emphasized"
+                press=".onRefresh" />
+            </HBox>
+          </HBox>
+        </VBox>
+
+        <MessageStrip
+          text="{exceptions>/error}"
+          type="Error"
+          showIcon="true"
+          visible="{= !!${exceptions>/error} }"
+          class="amzDashError"
+          showCloseButton="false" />
+
+        <HBox class="amzExceptionSummary" wrap="NoWrap" alignItems="Stretch" renderType="Bare">
+          <VBox class="amzExceptionChip amzExceptionChipMismatch" renderType="Bare">
+            <Text text="Amount mismatch" class="amzExceptionChipLabel" />
+            <Title text="{exceptions>/amountMismatchDisplay}" level="H2" class="amzExceptionChipValue" />
+          </VBox>
+          <VBox class="amzExceptionChip amzExceptionChipOrder" renderType="Bare">
+            <Text text="Missing order" class="amzExceptionChipLabel" />
+            <Title text="{exceptions>/missingOrderDisplay}" level="H2" class="amzExceptionChipValue" />
+          </VBox>
+          <VBox class="amzExceptionChip amzExceptionChipRefund" renderType="Bare">
+            <Text text="Missing refund" class="amzExceptionChipLabel" />
+            <Title text="{exceptions>/missingRefundDisplay}" level="H2" class="amzExceptionChipValue" />
+          </VBox>
+        </HBox>
+
+        <VBox class="amzPanel amzExceptionPanel" renderType="Bare">
+          <HBox class="amzPanelHeader" justifyContent="SpaceBetween" alignItems="Center" wrap="Wrap">
+            <VBox>
+              <Title text="Exception list" level="H2" class="amzSectionTitle" />
+              <Text text="{exceptions>/filterDescription}" class="amzSectionHint" wrapping="false" />
+            </VBox>
+            <HBox alignItems="Center" class="amzExceptionToolbar">
+              <Text text="{exceptions>/visibleCountDisplay}" class="amzExceptionRowCount" />
+              <Select
+                selectedKey="{exceptions>/categoryFilter}"
+                change=".onCategoryFilterChange"
+                width="12rem">
+                <core:Item key="ALL" text="All categories" />
+                <core:Item key="AMOUNT_MISMATCH" text="Amount mismatch" />
+                <core:Item key="MISSING_ORDER" text="Missing order" />
+                <core:Item key="MISSING_REFUND" text="Missing refund" />
+              </Select>
+              <Button
+                icon="sap-icon://excel-attachment"
+                text="Excel"
+                type="Emphasized"
+                press=".onExportExcel"
+                tooltip="Download the current list as Excel"
+                enabled="{exceptions>/hasVisibleRows}" />
+            </HBox>
+          </HBox>
+
+          <Table
+            id="exceptionsTable"
+            items="{exceptions>/visibleItems}"
+            growing="true"
+            growingThreshold="80"
+            sticky="ColumnHeaders"
+            inset="false"
+            fixedLayout="true"
+            popinLayout="GridSmall"
+            class="amzExceptionTable"
+            noDataText="No amount mismatch, missing order, or missing refund for this day.">
+            <columns>
+              <Column width="12%" demandPopin="false">
+                <Text text="Category" wrapping="false" />
+              </Column>
+              <Column width="8%" hAlign="Center" demandPopin="false">
+                <Text text="Type" wrapping="false" />
+              </Column>
+              <Column width="16%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+                <Text text="Order ID" wrapping="false" />
+              </Column>
+              <Column width="14%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+                <Text text="Amazon document" wrapping="false" />
+              </Column>
+              <Column width="11%" hAlign="End" demandPopin="false">
+                <Text text="Amazon" wrapping="false" />
+              </Column>
+              <Column width="11%" hAlign="End" demandPopin="false">
+                <Text text="S/4" wrapping="false" />
+              </Column>
+              <Column width="16%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="S/4 document" wrapping="false" />
+              </Column>
+              <Column width="12%" hAlign="End" demandPopin="false">
+                <Text text="Status" wrapping="false" />
+              </Column>
+            </columns>
+            <items>
+              <ColumnListItem type="Inactive" vAlign="Middle">
+                <cells>
+                  <ObjectStatus
+                    text="{exceptions>categoryLabel}"
+                    state="{exceptions>categoryState}"
+                    class="amzExceptionStatus" />
+                  <Text text="{exceptions>transactionType}" wrapping="false" class="amzExceptionMono" />
+                  <Text text="{exceptions>orderId}" wrapping="false" class="amzExceptionMono" />
+                  <Text text="{exceptions>documentId}" wrapping="false" class="amzExceptionMono" />
+                  <ObjectNumber
+                    number="{exceptions>amazonAmountDisplay}"
+                    unit="{exceptions>currency}"
+                    emphasized="false"
+                    class="amzExceptionAmount" />
+                  <ObjectNumber
+                    number="{exceptions>s4AmountDisplay}"
+                    unit="{exceptions>currency}"
+                    emphasized="false"
+                    class="amzExceptionAmount" />
+                  <Text text="{exceptions>s4Document}" wrapping="false" class="amzExceptionMono" />
+                  <ObjectStatus
+                    text="{exceptions>transactionStatus}"
+                    state="{exceptions>statusState}" />
+                </cells>
+              </ColumnListItem>
+            </items>
+          </Table>
+        </VBox>
+      </VBox>
+    </content>
+  </Page>
+</mvc:View>
