@@ -278,43 +278,56 @@ service AmazonTransactionsService @(
     transactionStatus : String;
     postedDate        : String;
     s4Document        : String;
+    s4DocumentDate    : String;
+    finEventGroup     : String;
+    settlement        : String;
   }
-
-  type AmazonS4ExceptionsResult {
-    calendarDate          : String;
-    marketplaceId         : String;
-    timezone              : String;
-    postedAfter           : String;
-    postedBefore          : String;
-    amountMismatchCount   : Integer;
-    missingOrderCount     : Integer;
-    missingRefundCount    : Integer;
-    items                 : many AmazonS4ExceptionRow;
-    processStart          : String;
-    processEnd            : String;
-    processTime           : String;
-  }
-
-  /**
-   * One calendar day of Amazon Shipment/Refund vs S/4 exceptions:
-   * missing sales order, missing credit memo, or amount mismatch.
-   * Requires AmazonTransactions.S4Reconcile.Read.
-   */
-  @(requires: 'AmazonTransactions.S4Reconcile.Read')
-  function getAmazonS4Exceptions(
-    calendarDate    : String,
-    marketplaceId   : String,
-    timezone        : String,
-    postedAfter     : String,
-    postedBefore    : String,
-    transactionTypes : String
-  ) returns AmazonS4ExceptionsResult;
 
   type AmazonS4ExceptionKpiSlice {
     count       : Integer;
     totalAmount : Decimal(15, 2);
     currency    : String(3);
   }
+
+  type AmazonS4ExceptionsResult {
+    calendarDate                : String;
+    marketplaceId               : String;
+    timezone                    : String;
+    postedAfter                 : String;
+    postedBefore                : String;
+    amountMismatchCount         : Integer;
+    missingOrderCount           : Integer;
+    missingRefundCount          : Integer;
+    blockedOrderCount           : Integer;
+    blockedRefundCount          : Integer;
+    items                       : many AmazonS4ExceptionRow;
+    processStart                : String;
+    processEnd                  : String;
+    processTime                 : String;
+    releasedShipment            : AmazonS4ExceptionKpiSlice;
+    deferredShipment            : AmazonS4ExceptionKpiSlice;
+    salesOrderAmountMismatch    : AmazonS4ExceptionKpiSlice;
+    missingSalesOrder           : AmazonS4ExceptionKpiSlice;
+    releasedRefund              : AmazonS4ExceptionKpiSlice;
+    deferredRefund              : AmazonS4ExceptionKpiSlice;
+    creditMemoAmountMismatch    : AmazonS4ExceptionKpiSlice;
+    missingCreditMemo           : AmazonS4ExceptionKpiSlice;
+  }
+
+  /**
+   * One calendar day of Amazon Shipment/Refund vs S/4 exceptions:
+   * missing sales order, missing credit memo, amount mismatch, or blocked documents.
+   * Requires AmazonTransactions.S4Reconcile.Read.
+   */
+  @(requires: 'AmazonTransactions.S4Reconcile.Read')
+  function getAmazonS4Exceptions(
+    calendarDate     : String,
+    marketplaceId    : String,
+    timezone         : String,
+    postedAfter      : String,
+    postedBefore     : String,
+    transactionTypes : String
+  ) returns AmazonS4ExceptionsResult;
 
   type AmazonS4ExceptionKpisResult {
     calendarDate                : String;
@@ -323,8 +336,14 @@ service AmazonTransactionsService @(
     postedAfter                 : String;
     postedBefore                : String;
     processTime                 : String;
+    releasedShipment            : AmazonS4ExceptionKpiSlice;
+    deferredShipment            : AmazonS4ExceptionKpiSlice;
     salesOrderAmountMismatch    : AmazonS4ExceptionKpiSlice;
+    missingSalesOrder           : AmazonS4ExceptionKpiSlice;
+    releasedRefund              : AmazonS4ExceptionKpiSlice;
+    deferredRefund              : AmazonS4ExceptionKpiSlice;
     creditMemoAmountMismatch    : AmazonS4ExceptionKpiSlice;
+    missingCreditMemo           : AmazonS4ExceptionKpiSlice;
   }
 
   /**

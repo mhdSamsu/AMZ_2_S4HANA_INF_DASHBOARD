@@ -23,6 +23,7 @@ const DEFAULT_CREATED_BY = 'INF_AMZN_QS4';
 const DEFAULT_SOLD_TO = '1222689';
 const DELIVERY_BLOCK_REASON = '62';
 const OPEN_PROCESS_STATUS = 'A';
+const COMPLETED_PROCESS_STATUS = 'C';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -63,6 +64,7 @@ export async function getAmazonSalesOrderKpis(params = {}) {
  */
 export function buildAmazonSalesOrderDashboard(rows, meta) {
   const all = emptySlice();
+  const completed = emptySlice();
   const blocked = emptySlice();
   const open = emptySlice();
 
@@ -73,6 +75,12 @@ export function buildAmazonSalesOrderDashboard(rows, meta) {
     all.count += 1;
     all.totalAmount += amount;
     all.currency = currency;
+
+    if (String(row.OverallSDProcessStatus || '') === COMPLETED_PROCESS_STATUS) {
+      completed.count += 1;
+      completed.totalAmount += amount;
+      completed.currency = currency;
+    }
 
     if (String(row.DeliveryBlockReason || '') === DELIVERY_BLOCK_REASON) {
       blocked.count += 1;
@@ -92,12 +100,14 @@ export function buildAmazonSalesOrderDashboard(rows, meta) {
     createdByUser: meta.createdByUser,
     calendarDate: meta.calendarDate,
     allCount: all.count,
+    completedCount: completed.count,
     blockedCount: blocked.count,
     openCount: open.count
   });
 
   return {
     allOrders: roundSlice(all),
+    completedOrders: roundSlice(completed),
     deliveryBlocked: roundSlice(blocked),
     openOrders: roundSlice(open),
     asOf: new Date().toISOString(),

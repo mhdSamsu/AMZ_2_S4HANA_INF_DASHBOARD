@@ -92,7 +92,11 @@ sap.ui.define([
                 modifiedBy: "Amazon Interface Dashboard"
               }
             },
-            dataSource: rows,
+            dataSource: rows.map((r) => ({
+              ...r,
+              postedDate: this._formatPostedDatePst(r.postedDate),
+              postedDatePst: this._formatPostedDatePst(r.postedDate)
+            })),
             fileName,
             worker: false
           });
@@ -121,12 +125,15 @@ sap.ui.define([
         { label: "Type", property: "transactionType", type: EdmType.String, width: 12 },
         { label: "Order ID", property: "orderId", type: EdmType.String, width: 22 },
         { label: "Amazon document", property: "documentId", type: EdmType.String, width: 22 },
+        { label: "FinEVENTGroup", property: "finEventGroup", type: EdmType.String, width: 24 },
+        { label: "Settlement", property: "settlement", type: EdmType.String, width: 20 },
         { label: "Amazon amount", property: "amazonAmount", type: EdmType.Number, scale: 2, width: 14 },
         { label: "S/4 amount", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
         { label: "Currency", property: "currency", type: EdmType.String, width: 10 },
         { label: "S/4 document", property: "s4Document", type: EdmType.String, width: 16 },
+        { label: "SAP Document Date", property: "s4DocumentDate", type: EdmType.String, width: 18 },
         { label: "Status", property: "transactionStatus", type: EdmType.String, width: 12 },
-        { label: "Posted date", property: "postedDate", type: EdmType.String, width: 24 },
+        { label: "Posted date (PST)", property: "postedDate", type: EdmType.String, width: 24 },
         { label: "Transaction ID", property: "transactionId", type: EdmType.String, width: 22 }
       ];
     },
@@ -157,12 +164,18 @@ sap.ui.define([
         const mismatch = Number(data.amountMismatchCount) || 0;
         const missingOrder = Number(data.missingOrderCount) || 0;
         const missingRefund = Number(data.missingRefundCount) || 0;
+        const blockedOrder = Number(data.blockedOrderCount) || 0;
+        const blockedRefund = Number(data.blockedRefundCount) || 0;
         model.setProperty("/amountMismatchCount", mismatch);
         model.setProperty("/amountMismatchDisplay", this._intFormat.format(mismatch));
         model.setProperty("/missingOrderCount", missingOrder);
         model.setProperty("/missingOrderDisplay", this._intFormat.format(missingOrder));
         model.setProperty("/missingRefundCount", missingRefund);
         model.setProperty("/missingRefundDisplay", this._intFormat.format(missingRefund));
+        model.setProperty("/blockedOrderCount", blockedOrder);
+        model.setProperty("/blockedOrderDisplay", this._intFormat.format(blockedOrder));
+        model.setProperty("/blockedRefundCount", blockedRefund);
+        model.setProperty("/blockedRefundDisplay", this._intFormat.format(blockedRefund));
         model.setProperty("/items", items);
         model.setProperty(
           "/filterDescription",
@@ -191,20 +204,80 @@ sap.ui.define([
       );
     },
 
+    _formatPostedDatePst(value) {
+      if (!value) {
+        return "";
+      }
+      try {
+        const date = value instanceof Date ? value : new Date(value);
+        if (Number.isNaN(date.getTime())) {
+          return String(value);
+        }
+        const parts = Object.fromEntries(
+          new Intl.DateTimeFormat("en-US", {
+            timeZone: "America/Los_Angeles",
+            hourCycle: "h23",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit"
+          })
+            .formatToParts(date)
+            .filter((p) => p.type !== "literal")
+            .map((p) => [p.type, p.value])
+        );
+        return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} PST`;
+      } catch (e) {
+        return String(value);
+      }
+    },
+
     _formatRow(row) {
       const amazonAmount = Number(row.amazonAmount) || 0;
       const s4Amount = Number(row.s4Amount) || 0;
       const type = String(row.transactionType || "").toUpperCase();
-      const status = String(row.transactionStatus || "").toUpperCase();
+      const rawStatus = String(row.transactionStatus || "").trim();
+      const statusNorm = rawStatus.toUpperCase().replace(/[-\s]/g, "_");
+      const cat = String(row.category || "").toUpperCase();
+      const postedDatePst = this._formatPostedDatePst(row.postedDate);
+
+      let categoryState = "None";
+      if (cat === "AMOUNT_MISMATCH" || cat === "BLOCKED_ORDER" || cat === "BLOCKED_REFUND") {
+        categoryState = "Warning";
+      } else if (cat === "MISSING_ORDER" || cat === "MISSING_REFUND") {
+        categoryState = "Error";
+      }
+
+      let statusFormatted = rawStatus || "—";
+      let statusState = "Information";
+      if (statusNorm === "RELEASED") {
+        statusFormatted = "Released";
+        statusState = "Success";
+      } else if (statusNorm === "DEFERRED") {
+        statusFormatted = "Deferred";
+        statusState = "Information";
+      } else if (statusNorm === "DEFERRED_RELEASED") {
+        statusFormatted = "Deferred_Released";
+        statusState = "Warning";
+      }
+
       return {
         ...row,
+        finEventGroup: row.finEventGroup || "",
+        settlement: row.settlement || "",
+        s4DocumentDate: row.s4DocumentDate || "",
         transactionType: type,
-        transactionStatus: status,
+        transactionStatus: statusFormatted,
+        transactionStatusKey: statusNorm,
+        status: statusFormatted,
+        postedDatePst,
+        postedDate: postedDatePst || row.postedDate || "",
         amazonAmountDisplay: this._amountFormat.format(amazonAmount),
         s4AmountDisplay: this._amountFormat.format(s4Amount),
-        categoryState:
-          row.category === "AMOUNT_MISMATCH" ? "Warning" : "Error",
-        statusState: status === "RELEASED" ? "Success" : "Information"
+        categoryState,
+        statusState
       };
     },
 

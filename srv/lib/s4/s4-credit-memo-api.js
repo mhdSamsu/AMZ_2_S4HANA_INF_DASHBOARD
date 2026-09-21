@@ -11,6 +11,7 @@ import {
   s4BatchGet,
   unwrapODataResults
 } from './s4-http.js';
+import { toDocumentDate } from './s4-odata-dates.js';
 
 export class S4CreditMemoApi {
   #config;
@@ -46,7 +47,7 @@ export class S4CreditMemoApi {
       const chunk = filterParts.slice(i, i + batchSize);
       queries.push({
         $format: 'json',
-        $select: `CreditMemoRequest,${poField},TotalNetAmount,TransactionCurrency`,
+        $select: `CreditMemoRequest,${poField},TotalNetAmount,TransactionCurrency,HeaderBillingBlockReason,OverallSDProcessStatus,CreditMemoRequestDate,CreationDate`,
         $filter: chunk.join(' or ')
       });
     }
@@ -96,11 +97,16 @@ function mapCreditMemo(row, poField) {
       customerReference === undefined || customerReference === null
         ? ''
         : String(customerReference),
+    documentDate: toDocumentDate(row?.CreditMemoRequestDate ?? row?.CreationDate),
     totalAmount: toAmount(row?.TotalNetAmount),
     currency:
       row?.TransactionCurrency != null && row.TransactionCurrency !== ''
         ? String(row.TransactionCurrency)
-        : 'USD'
+        : 'USD',
+    headerBillingBlockReason:
+      row?.HeaderBillingBlockReason != null ? String(row.HeaderBillingBlockReason) : '',
+    overallSDProcessStatus:
+      row?.OverallSDProcessStatus != null ? String(row.OverallSDProcessStatus) : ''
   };
 }
 

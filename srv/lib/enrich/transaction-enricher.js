@@ -46,7 +46,11 @@ import {
   filterMissingTransactions
 } from '../s4/s4-sales-order-match.js';
 import { calendarDayRange, formatTimestamp, resolveTimezone } from './timezone.js';
-import { buildAmazonS4ExceptionRows, aggregateAmountMismatchKpis } from '../s4/s4-exception-rows.js';
+import {
+  buildAmazonS4ExceptionRows,
+  aggregateAmountMismatchKpis,
+  aggregateExceptionKpis
+} from '../s4/s4-exception-rows.js';
 
 const DEFAULT_MARKETPLACE_ID = 'ATVPDKIKX0DER';
 const DEFAULT_DASHBOARD_TIMEZONE = 'America/Los_Angeles';
@@ -222,10 +226,12 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
     s4SalesOrderApi.findByCustomerReferences(shipmentRefs),
     s4CreditMemoApi.findByCustomerReferences(refundIds)
   ]);
-  const items = buildAmazonS4ExceptionRows(transactions, salesOrders, creditMemos);
+  const items = buildAmazonS4ExceptionRows(transactions, salesOrders, creditMemos, timeZone, calendarDate);
   const amountMismatchCount = items.filter((r) => r.category === 'AMOUNT_MISMATCH').length;
   const missingOrderCount = items.filter((r) => r.category === 'MISSING_ORDER').length;
   const missingRefundCount = items.filter((r) => r.category === 'MISSING_REFUND').length;
+  const blockedOrderCount = items.filter((r) => r.category === 'BLOCKED_ORDER').length;
+  const blockedRefundCount = items.filter((r) => r.category === 'BLOCKED_REFUND').length;
   logStepCompleted('Match S/4 exceptions', stepStartMs, timeZone, {
     s4ShipmentRefs: shipmentRefs.length,
     s4RefundRefs: refundIds.length,
@@ -234,7 +240,9 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
     exceptionCount: items.length,
     amountMismatchCount,
     missingOrderCount,
-    missingRefundCount
+    missingRefundCount,
+    blockedOrderCount,
+    blockedRefundCount
   });
 
   if (typeof options.onMetrics === 'function') {
@@ -249,6 +257,7 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
   }
 
   const processEndMs = Date.now();
+  const kpis = aggregateExceptionKpis(transactions, items);
   return {
     calendarDate,
     marketplaceId,
@@ -258,16 +267,19 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
     amountMismatchCount,
     missingOrderCount,
     missingRefundCount,
+    blockedOrderCount,
+    blockedRefundCount,
     items,
+    transactions,
     processStart,
     processEnd: formatTimestamp(processEndMs, timeZone),
-    processTime: `${processEndMs - processStartMs}ms`
+    processTime: `${processEndMs - processStartMs}ms`,
+    ...kpis
   };
 }
 
 export async function listAmazonS4ExceptionKpis(rawParams, options = {}) {
   const result = await listAmazonS4Exceptions(rawParams, options);
-  const kpis = aggregateAmountMismatchKpis(result.items);
   return {
     calendarDate: result.calendarDate,
     marketplaceId: result.marketplaceId,
@@ -275,7 +287,14 @@ export async function listAmazonS4ExceptionKpis(rawParams, options = {}) {
     postedAfter: result.postedAfter,
     postedBefore: result.postedBefore,
     processTime: result.processTime,
-    ...kpis
+    releasedShipment: result.releasedShipment,
+    deferredShipment: result.deferredShipment,
+    salesOrderAmountMismatch: result.salesOrderAmountMismatch,
+    missingSalesOrder: result.missingSalesOrder,
+    releasedRefund: result.releasedRefund,
+    deferredRefund: result.deferredRefund,
+    creditMemoAmountMismatch: result.creditMemoAmountMismatch,
+    missingCreditMemo: result.missingCreditMemo
   };
 }
 

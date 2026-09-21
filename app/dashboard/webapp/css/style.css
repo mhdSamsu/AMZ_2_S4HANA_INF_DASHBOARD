@@ -1,119 +1,249 @@
-/* Amazon Channel Analytics — compact single-viewport executive dashboard */
+/* ═══════════════════════════════════════════════════════════════════
+   Amazon ↔ SAP Reconciliation Dashboard
+   Enterprise Design System — Production Grade
+   ═══════════════════════════════════════════════════════════════════ */
 
+/* ── Design Tokens ─────────────────────────────────────────────── */
 :root {
-  --amz-ink: #0a1628;
-  --amz-slate: #1c2e42;
-  --amz-mist: #f0f3f8;
-  --amz-card: #ffffff;
-  --amz-primary: #0a6ed1;
-  --amz-primary-soft: #eaf3fb;
-  --amz-warn: #c35500;
-  --amz-warn-soft: #fff4eb;
-  --amz-open: #107e3e;
-  --amz-open-soft: #e9f7ef;
-  --amz-muted: #5b6b7c;
-  --amz-line: #dce3ec;
-  --amz-panel: #ffffff;
-  --amz-radius: 0.65rem;
-  --amz-gap: 0.55rem;
-  --amz-max: 76rem;
+  /* Brand */
+  --rcn-primary: #0a6ed1;
+  --rcn-primary-hover: #085caf;
+  --rcn-primary-soft: #eaf4fb;
+
+  /* Surfaces */
+  --rcn-bg: #f4f6f9;
+  --rcn-surface: #ffffff;
+  --rcn-surface-alt: #f8f9fb;
+
+  /* Borders */
+  --rcn-border: #dee2e8;
+  --rcn-border-light: #edf0f4;
+
+  /* Text */
+  --rcn-text: #1a2332;
+  --rcn-text-secondary: #4a5568;
+  --rcn-text-muted: #7a8599;
+
+  /* Semantic */
+  --rcn-success: #107e3e;
+  --rcn-success-soft: #e9f7ef;
+  --rcn-warning: #d97706;
+  --rcn-warning-soft: #fef9ee;
+  --rcn-critical: #c0392b;
+  --rcn-critical-soft: #fdecea;
+  --rcn-mismatch: #7c3aed;
+  --rcn-mismatch-soft: #f3eefc;
+
+  /* System Accents */
+  --rcn-amazon: #cc6d00;
+  --rcn-amazon-soft: #fff6eb;
+  --rcn-sap: #0a6ed1;
+  --rcn-sap-soft: #eaf4fb;
+
+  /* Radii */
+  --rcn-radius-sm: 6px;
+  --rcn-radius-md: 8px;
+  --rcn-radius-lg: 12px;
+
+  /* Spacing (4px grid) */
+  --rcn-space-xs: 4px;
+  --rcn-space-sm: 8px;
+  --rcn-space-md: 16px;
+  --rcn-space-lg: 24px;
+  --rcn-space-xl: 32px;
+
+  /* Shadows */
+  --rcn-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
+  --rcn-shadow-md: 0 2px 8px rgba(0, 0, 0, 0.07);
+  --rcn-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04);
+
+  /* Enterprise Table Density Tokens */
+  --tbl-row-height: 35px;
+  --tbl-header-height: 36px;
+  --tbl-border: #e2e8f0;
+  --tbl-header-bg: #f8fafc;
+  --tbl-hover-bg: #f1f5f9;
+  --tbl-selected-bg: #eff6ff;
+  --tbl-cell-pad-v: 5px;
+  --tbl-cell-pad-h: 10px;
 }
 
+
+/* ── Global Reset ──────────────────────────────────────────────── */
 html,
 body {
   height: 100%;
-  overflow: auto;
+  margin: 0;
+  overflow: hidden !important;
+  background: var(--rcn-bg);
 }
 
 .amzDashPage {
-  background: var(--amz-mist) !important;
+  background: var(--rcn-bg) !important;
   height: 100% !important;
+  overflow: hidden !important;
 }
 
-.amzDashPage > section,
+.amzDashPage>section,
 .amzDashPage .sapMPageEnableScrolling,
 .amzDashPage .sapMPageScroll {
   height: 100% !important;
-  overflow: auto !important;
+  overflow: hidden !important;
 }
 
+
+/* ── Application Shell ─────────────────────────────────────────── */
 .amzDashShell {
-  max-width: none;
   width: 100%;
+  max-width: none;
   margin: 0;
-  padding: 0.55rem 1rem 0.45rem;
+  padding: 8px 16px 4px 16px;
   box-sizing: border-box;
-  min-height: 100%;
-  height: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--amz-gap);
-  overflow: visible;
+  height: 100vh !important;
+  max-height: 100vh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px;
+  overflow: hidden !important;
 }
 
-/* —— Hero —— */
+
+/* ══════════════════════════════════════════════════════════════════
+   HEADER (HERO)
+   Compact enterprise application shell — ~48px
+   ══════════════════════════════════════════════════════════════════ */
 .amzDashHero {
   flex: 0 0 auto;
-  padding: 0.55rem 0.9rem;
-  border-radius: var(--amz-radius);
+  padding: 8px 16px;
+  border-radius: var(--rcn-radius-sm);
   background: linear-gradient(120deg, #0a1628 0%, #16324f 58%, #1a4060 100%);
-  box-shadow: 0 4px 14px rgba(10, 22, 40, 0.18);
+  box-shadow: var(--rcn-shadow-sm);
   color: #fff;
+  box-sizing: border-box;
+  width: 100%;
 }
 
 .amzDashHeroInner {
-  gap: 0.65rem;
+  gap: 16px;
   width: 100%;
+  display: flex !important;
+  flex-direction: row !important;
   align-items: center !important;
+  justify-content: space-between !important;
+  min-height: 34px;
+}
+
+.amzDashHeroText {
+  gap: 1px;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
 }
 
 .amzDashEyebrow {
-  letter-spacing: 0.14em;
-  font-size: 0.6rem !important;
+  letter-spacing: 0.1em;
+  font-size: 9.5px !important;
   font-weight: 600 !important;
-  color: rgba(255, 255, 255, 0.65) !important;
-  margin-bottom: 0.15rem !important;
+  color: rgba(255, 255, 255, 0.55) !important;
   text-transform: uppercase;
+  margin: 0 !important;
+  line-height: 1 !important;
 }
 
 .amzDashTitle {
   color: #fff !important;
-  font-size: 1.15rem !important;
+  font-size: 16px !important;
   font-weight: 700 !important;
-  line-height: 1.15 !important;
+  line-height: 1.2 !important;
   margin: 0 !important;
   letter-spacing: -0.01em;
 }
 
 .amzDashSubtitle {
-  color: rgba(255, 255, 255, 0.72) !important;
-  margin-top: 0.12rem !important;
+  color: rgba(255, 255, 255, 0.6) !important;
+  margin: 0 !important;
   max-width: 36rem;
-  font-size: 0.72rem !important;
-  line-height: 1.25 !important;
+  font-size: 11px !important;
+  line-height: 1.2 !important;
 }
 
 .amzDashActions {
-  gap: 0.55rem;
-  align-items: flex-end !important;
-}
-
-.amzDashMetaLabel {
-  color: rgba(255, 255, 255, 0.62) !important;
-  font-size: 0.58rem !important;
-  font-weight: 600 !important;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  gap: 10px !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  flex: 0 0 auto !important;
 }
 
 .amzDashDatePicker {
-  margin-top: 0.1rem;
+  margin: 0;
+  width: 9.5rem !important;
 }
 
 .amzDashDatePicker .sapMInputBaseContentWrapper {
   background: #fff !important;
-  border-radius: 0.4rem !important;
-  min-height: 1.9rem;
+  border-radius: var(--rcn-radius-sm) !important;
+  min-height: 32px !important;
+  height: 32px !important;
+  border: 1px solid rgba(255, 255, 255, 0.25) !important;
+  box-sizing: border-box !important;
+}
+
+.amzDashDatePicker .sapMInputBaseInner {
+  height: 30px !important;
+  line-height: 30px !important;
+  font-size: 12px !important;
+  padding: 0 8px !important;
+}
+
+.amzDashActions .sapMBtnInner {
+  height: 32px !important;
+  line-height: 30px !important;
+  padding: 0 12px !important;
+  font-size: 12px !important;
+  border-radius: var(--rcn-radius-sm) !important;
+  box-sizing: border-box !important;
+}
+
+/* Fix Export Excel MenuButton width & truncation */
+#btnGlobalDownload,
+.amzDashActions .sapMMenuBtn {
+  width: 11.5rem !important;
+  min-width: 11.5rem !important;
+  flex: 0 0 11.5rem !important;
+}
+
+#btnGlobalDownload .sapMBtn,
+#btnGlobalDownload .sapMMenuBtnSplitBtn,
+#btnGlobalDownload .sapMMenuBtnSplitArrowBtn {
+  height: 32px !important;
+  box-sizing: border-box !important;
+}
+
+#btnGlobalDownload .sapMMenuBtnSplitBtn {
+  width: auto !important;
+  max-width: none !important;
+  flex: 1 1 auto !important;
+}
+
+#btnGlobalDownload .sapMBtnInner {
+  height: 32px !important;
+  line-height: 30px !important;
+  padding: 0 10px !important;
+}
+
+#btnGlobalDownload .sapMBtnContent {
+  white-space: nowrap !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  max-width: none !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+#btnGlobalDownload .sapMBtnIcon {
+  font-size: 13px !important;
 }
 
 .amzDashError {
@@ -121,7 +251,273 @@ body {
   margin: 0 !important;
 }
 
-/* —— Modular panels: SO | CM side by side; content-sized (no mid gap) —— */
+
+/* ══════════════════════════════════════════════════════════════════
+   TAB NAVIGATION
+   Compact horizontal tab strip — 3.5rem, inline icon + text
+   ══════════════════════════════════════════════════════════════════ */
+.amzDashTabBar {
+  margin: 0 !important;
+  background: transparent !important;
+  width: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+/* Tab strip container card */
+.amzDashTabBar .sapMITH {
+  flex: 0 0 38px !important;
+  width: 100% !important;
+  min-width: 100% !important;
+  max-width: 100% !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  overflow: hidden !important;
+  background: var(--rcn-surface) !important;
+  border-radius: var(--rcn-radius-sm) !important;
+  border: 1px solid var(--rcn-border) !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+  position: relative !important;
+}
+
+/* Remove UI5 default stray visual artifacts, More overflow button, and scroll arrows */
+.amzDashTabBar .sapMITH::after,
+.amzDashTabBar .sapMITH::before,
+.amzDashTabBar .sapMITBHead::after,
+.amzDashTabBar .sapMITBHead::before,
+.amzDashTabBar .sapMITBContentArrow,
+.amzDashTabBar .sapMITBSep,
+.amzDashTabBar .sapMITBSepLine,
+.amzDashTabBar .sapMITBOverflow,
+.amzDashTabBar .sapMITBFilterOverflow,
+.amzDashTabBar .sapMITBMoreTabs,
+.amzDashTabBar .sapMITBMoreBtn,
+.amzDashTabBar .sapMITBOverflowSelect,
+.amzDashTabBar .sapMITBArrow,
+.amzDashTabBar .sapMITBArrowScroll,
+.amzDashTabBar .sapMITBArrowRight,
+.amzDashTabBar .sapMITBArrowLeft,
+.amzDashTabBar .sapMITHArrow,
+.amzDashTabBar .sapMITHScrollArrow,
+.amzDashTabBar .sapMITHOverflow,
+.amzDashTabBar [id*="overflow"],
+.amzDashTabBar [id*="arrowScroll"],
+.amzDashTabBar [id*="header-arrowScroll"] {
+  display: none !important;
+  visibility: hidden !important;
+  width: 0 !important;
+  height: 0 !important;
+  max-width: 0 !important;
+  max-height: 0 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  opacity: 0 !important;
+  position: absolute !important;
+  top: -9999px !important;
+  left: -9999px !important;
+  pointer-events: none !important;
+  overflow: hidden !important;
+}
+
+/* Horizontal flex row */
+.amzDashTabBar .sapMITBHead {
+  display: flex !important;
+  flex-direction: row !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  align-items: stretch !important;
+  justify-content: stretch !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  white-space: normal !important;
+  float: none !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  box-sizing: border-box !important;
+}
+
+/* Each tab: 25% width, horizontal icon+text */
+.amzDashTabBar .sapMITBHead>.sapMITBItem:not(.sapMITBOverflow):not(.sapMITBFilterOverflow):not([id*="overflow"]),
+.amzDashTabBar .sapMITBItem:not(.sapMITBOverflow):not(.sapMITBFilterOverflow):not([id*="overflow"]) {
+  flex: 1 1 25% !important;
+  width: 25% !important;
+  max-width: 25% !important;
+  min-width: 0 !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 12px !important;
+  margin: 0 !important;
+  border-right: 1px solid var(--rcn-border-light) !important;
+  border-bottom: none !important;
+  border-left: none !important;
+  box-sizing: border-box !important;
+  position: relative !important;
+  cursor: pointer !important;
+  text-align: center !important;
+  background: var(--rcn-surface) !important;
+  transition: background-color 0.15s ease !important;
+  float: none !important;
+  gap: var(--rcn-space-sm) !important;
+}
+
+.amzDashTabBar .sapMITBHead>.sapMITBItem:last-child,
+.amzDashTabBar .sapMITBHead>.sapMITBItem:last-of-type,
+.amzDashTabBar .sapMITBItem:last-of-type {
+  border-right: none !important;
+}
+
+/* Hover */
+.amzDashTabBar .sapMITBItem:hover {
+  background-color: var(--rcn-surface-alt) !important;
+}
+
+/* Selected / Active Tab */
+.amzDashTabBar .sapMITBItem.sapMITBSelected,
+.amzDashTabBar .sapMITBSelected {
+  background-color: var(--rcn-primary-soft) !important;
+}
+
+.amzDashTabBar .sapMITBItem.sapMITBSelected::after,
+.amzDashTabBar .sapMITBSelected::after {
+  content: "" !important;
+  position: absolute !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  height: 3px !important;
+  background-color: var(--rcn-primary) !important;
+  border-radius: 3px 3px 0 0 !important;
+  display: block !important;
+}
+
+/* Inner wrappers */
+.amzDashTabBar .sapMITBFilterWrapper {
+  width: auto !important;
+  height: auto !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  float: none !important;
+  gap: var(--rcn-space-sm) !important;
+}
+
+.amzDashTabBar .sapMITBTab {
+  width: auto !important;
+  height: auto !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  gap: var(--rcn-space-sm) !important;
+}
+
+/* Inline icon — small, no badge */
+.amzDashTabBar .sapMITBFilterIcon {
+  width: auto !important;
+  height: auto !important;
+  line-height: 1 !important;
+  font-size: 16px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--rcn-text-secondary) !important;
+  border: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  transition: color 0.15s ease !important;
+  box-shadow: none !important;
+}
+
+.amzDashTabBar .sapMITBItem:hover .sapMITBFilterIcon {
+  color: var(--rcn-text) !important;
+  transform: none;
+  background: transparent !important;
+}
+
+.amzDashTabBar .sapMITBSelected .sapMITBFilterIcon,
+.amzDashTabBar .sapMITBItem.sapMITBSelected .sapMITBFilterIcon {
+  color: var(--rcn-primary) !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  transform: none;
+}
+
+/* Tab text — clean inline, no truncation */
+.amzDashTabBar .sapMITBText,
+html.sap-desktop .amzDashTabBar .sapMITBText,
+.sapUiTheme-sap_horizon .amzDashTabBar .sapMITBText,
+.sapUiTheme-sap_fiori_3 .amzDashTabBar .sapMITBText,
+.amzDashTabBar .sapMITBFilter .sapMITBText,
+.amzDashTabBar .sapMITHTextContent {
+  color: var(--rcn-text-secondary) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  text-align: center !important;
+  width: auto !important;
+  max-width: none !important;
+  display: inline !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 1.3 !important;
+  white-space: nowrap !important;
+  text-overflow: clip !important;
+  overflow: visible !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+
+.amzDashTabBar .sapMITBSelected .sapMITBText,
+.amzDashTabBar .sapMITBItem.sapMITBSelected .sapMITBText,
+.amzDashTabBar .sapMITBSelected .sapMITHTextContent {
+  color: var(--rcn-primary) !important;
+  font-weight: 700 !important;
+}
+
+/* Content area below tabs */
+.amzDashTabBar .sapMITBContainerContent {
+  width: 100% !important;
+  padding: 6px 0 0 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  box-sizing: border-box !important;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   CONTENT CONTAINERS
+   ══════════════════════════════════════════════════════════════════ */
 .amzPanelStack {
   flex: 0 0 auto;
   display: flex !important;
@@ -129,7 +525,7 @@ body {
   flex-wrap: wrap !important;
   align-items: flex-start !important;
   justify-content: flex-start !important;
-  gap: 0.65rem;
+  gap: var(--rcn-space-md);
   max-width: none;
   width: 100%;
   margin: 0;
@@ -137,50 +533,160 @@ body {
 }
 
 .amzPanel {
-  flex: 0 1 calc(50% - 0.35rem) !important;
-  width: calc(50% - 0.35rem) !important;
-  max-width: calc(50% - 0.35rem) !important;
+  flex: 0 1 calc(50% - 8px) !important;
+  width: calc(50% - 8px) !important;
+  max-width: calc(50% - 8px) !important;
   min-width: 0;
   box-sizing: border-box;
   display: flex !important;
   flex-direction: column !important;
-  background: var(--amz-panel);
-  border: 1px solid var(--amz-line);
-  border-radius: var(--amz-radius);
-  box-shadow: 0 2px 10px rgba(10, 22, 40, 0.04);
-  padding: 0.45rem 0.6rem 0.5rem;
+  background: var(--rcn-surface);
+  border: 1px solid var(--rcn-border);
+  border-radius: var(--rcn-radius-md);
+  box-shadow: var(--rcn-shadow-card);
+  padding: 4px 8px !important;
   overflow: hidden;
 }
 
 .amzPanelDg {
-  flex: 0 1 calc(50% - 0.35rem) !important;
-  width: calc(50% - 0.35rem) !important;
-  max-width: calc(50% - 0.35rem) !important;
+  flex: 0 1 calc(50% - 8px) !important;
+  width: calc(50% - 8px) !important;
+  max-width: calc(50% - 8px) !important;
 }
 
+.amzPanelFull {
+  flex: 1 1 100% !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+.amzTabContent {
+  width: 100%;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px !important;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   SUBSECTION HEADERS — Compact source groupings
+   ══════════════════════════════════════════════════════════════════ */
+.amzSubsection {
+  margin-top: 2px !important;
+  margin-bottom: 3px !important;
+  background: var(--rcn-surface-alt) !important;
+  border: 1px solid var(--rcn-border-light) !important;
+  border-radius: var(--rcn-radius-sm) !important;
+  padding: 2px 6px 3px !important;
+  box-shadow: none !important;
+}
+
+.amzSubsection:last-of-type {
+  margin-bottom: 0 !important;
+}
+
+.amzSubsectionHeader {
+  padding-bottom: 1px !important;
+  margin-bottom: 2px !important;
+  border-bottom: 1px solid var(--rcn-border-light) !important;
+  gap: 4px !important;
+  min-height: 16px !important;
+  align-items: center !important;
+}
+
+.amzSubsectionTitleBox {
+  gap: 4px !important;
+  align-items: center !important;
+}
+
+.amzSubsectionIcon {
+  font-size: 11px !important;
+}
+
+.amzSubsectionIconAmz {
+  color: var(--rcn-amazon) !important;
+}
+
+.amzSubsectionIconSap {
+  color: var(--rcn-sap) !important;
+}
+
+.amzSubsectionIconEx {
+  color: var(--rcn-critical) !important;
+}
+
+.amzSubsectionTitle {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: var(--rcn-text) !important;
+  margin: 0 !important;
+  line-height: 1.1 !important;
+}
+
+.amzSubsectionSubtext {
+  font-size: 9px !important;
+  color: var(--rcn-text-muted) !important;
+  margin-left: 4px !important;
+  line-height: 1.1 !important;
+}
+
+.amzSubsectionBadge {
+  font-size: 8px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 4px !important;
+  border-radius: var(--rcn-radius-sm);
+  line-height: 1 !important;
+}
+
+.amzSubsectionBadgeAmz {
+  background: var(--rcn-amazon-soft);
+  color: var(--rcn-amazon);
+  border: 1px solid #ffd8a8;
+}
+
+.amzSubsectionBadgeSap {
+  background: var(--rcn-sap-soft);
+  color: var(--rcn-sap);
+  border: 1px solid #b8daff;
+}
+
+.amzSubsectionBadgeEx {
+  background: var(--rcn-critical-soft);
+  color: var(--rcn-critical);
+  border: 1px solid #f5b7b1;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   PANEL HEADERS — Ultra-compact
+   ══════════════════════════════════════════════════════════════════ */
 .amzPanelHeader {
   flex: 0 0 auto;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 0.4rem;
-  margin-bottom: 0.25rem;
-  padding-bottom: 0.2rem;
-  border-bottom: 1px solid var(--amz-line);
+  gap: 4px !important;
+  margin-bottom: 2px !important;
+  padding-bottom: 2px !important;
+  border-bottom: 1px solid var(--rcn-border-light);
+  min-height: 18px !important;
 }
 
 .amzSectionTitle {
   margin: 0 !important;
-  color: var(--amz-ink) !important;
-  font-size: 0.8rem !important;
+  color: var(--rcn-text) !important;
+  font-size: 12px !important;
   font-weight: 700 !important;
-  letter-spacing: -0.01em;
   line-height: 1.15 !important;
+  padding: 0 !important;
 }
 
 .amzSectionHint {
-  color: var(--amz-muted) !important;
-  font-size: 0.58rem !important;
+  color: var(--rcn-text-muted) !important;
+  font-size: 9px !important;
   margin-top: 0 !important;
   line-height: 1.15 !important;
 }
@@ -188,9 +694,9 @@ body {
 .amzBadge {
   display: inline-flex;
   align-items: center;
-  padding: 0.12rem 0.45rem;
-  border-radius: 999px;
-  font-size: 0.6rem !important;
+  padding: 1px 5px !important;
+  border-radius: var(--rcn-radius-sm);
+  font-size: 8.5px !important;
   font-weight: 700 !important;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -198,50 +704,56 @@ body {
 }
 
 .amzBadgeSo {
-  background: var(--amz-primary-soft);
-  color: var(--amz-primary) !important;
+  background: var(--rcn-primary-soft);
+  color: var(--rcn-primary) !important;
 }
 
 .amzBadgeCm {
-  background: #f3eefc;
-  color: #5b2d91 !important;
+  background: var(--rcn-mismatch-soft);
+  color: var(--rcn-mismatch) !important;
 }
 
 .amzBadgeDg {
-  background: #eef6f2;
-  color: #0e7c66 !important;
+  background: var(--rcn-success-soft);
+  color: var(--rcn-success) !important;
 }
 
 .amzSectionFilter {
   flex: 0 0 auto;
-  margin: 0 0 0.25rem !important;
-  padding: 0.15rem 0.35rem !important;
-  border-radius: 0.35rem;
-  background: #f7f9fc !important;
-  border: 1px solid var(--amz-line);
-  gap: 0.3rem;
-  max-height: 1.45rem;
+  margin: 0 0 2px !important;
+  padding: 1px 6px !important;
+  border-radius: var(--rcn-radius-sm);
+  background: var(--rcn-surface-alt) !important;
+  border: 1px solid var(--rcn-border-light);
+  gap: 4px !important;
+  max-height: 1.15rem !important;
+  height: 1.15rem !important;
   overflow: hidden;
+  align-items: center !important;
 }
 
 .amzDashFilterIconDark {
-  color: var(--amz-primary) !important;
-  font-size: 0.75rem !important;
+  color: var(--rcn-primary) !important;
+  font-size: 9.5px !important;
 }
 
 .amzDashFilterTextDark {
-  color: var(--amz-muted) !important;
-  font-size: 0.62rem !important;
-  line-height: 1.2 !important;
+  color: var(--rcn-text-muted) !important;
+  font-size: 9px !important;
+  line-height: 1.15 !important;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+
+/* ══════════════════════════════════════════════════════════════════
+   KPI GRID — Tight Zero-Waste Spacing
+   ══════════════════════════════════════════════════════════════════ */
 .amzDashGrid {
   flex: 0 0 auto;
   margin: 0 !important;
-  width: 100%;
+  width: 100% !important;
 }
 
 .amzDashGrid .sapUiRespGrid {
@@ -250,12 +762,15 @@ body {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: stretch;
+  padding: 0 !important;
+  margin: 0 !important;
 }
 
 .amzDashGrid .sapUiRespGridSpanL3,
 .amzDashGrid .sapUiRespGridSpanL4,
 .amzDashGrid .sapUiRespGridSpanM4,
 .amzDashGrid .sapUiRespGridSpanM6,
+.amzDashGrid .sapUiRespGridSpanL6,
 .amzDashGrid .sapUiRespGridSpanL12,
 .amzDashGrid .sapUiRespGridSpanM12,
 .amzDashGrid .sapUiRespGridSpanS12 {
@@ -263,115 +778,146 @@ body {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
+  padding: 1px 3px !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
 }
 
-/* —— KPI cards —— */
-.amzKpiCard {
-  border-radius: 0.45rem !important;
+
+/* ══════════════════════════════════════════════════════════════════
+   KPI CARDS — High-Density Enterprise Cards (~54px height)
+   ══════════════════════════════════════════════════════════════════ */
+.amzKpiCard,
+.amzKpiCard.sapFCard {
+  min-height: 0 !important;
+  height: auto !important;
+  border-radius: var(--rcn-radius-sm) !important;
   overflow: hidden;
-  border: 1px solid var(--amz-line) !important;
+  border: 1px solid var(--rcn-border) !important;
   box-shadow: none !important;
-  background: var(--amz-card) !important;
-  height: auto;
+  background: var(--rcn-surface) !important;
   width: 100%;
   display: flex;
   flex-direction: column;
   transition: border-color 140ms ease, box-shadow 140ms ease;
+  box-sizing: border-box !important;
 }
 
 .amzKpiCard:hover {
-  box-shadow: 0 3px 10px rgba(10, 22, 40, 0.07) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06) !important;
   border-color: #c8d4e2 !important;
 }
 
-.amzKpiCard .sapFCardHeader {
-  padding: 0.28rem 0.5rem 0.05rem !important;
-  flex: 0 0 auto;
+.amzKpiCardClickable {
+  cursor: pointer;
 }
 
-/*
- * UI5 1.136 Card Header uses sapFCardHeaderTextFirstLine / SecondLine
- * with nested sap.m.Title / sap.m.Text — theme font-size lives on those.
- */
+.amzKpiCardClickable:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08) !important;
+  border-color: #b0c4de !important;
+}
+
+.amzKpiCardClickable .sapFCardHeader {
+  cursor: pointer;
+}
+
+/* Card header — ultra compact */
+.amzKpiCard .sapFCardHeader,
+.amzKpiCard.sapFCard .sapFCardHeader {
+  padding: 2px 8px 1px !important;
+  min-height: 0 !important;
+  height: auto !important;
+  flex: 0 0 auto;
+  border-bottom: none !important;
+}
+
+/* Card title typography */
 .amzKpiCard .sapFCardHeaderTextFirstLine .sapMTitle,
 .amzKpiCard .sapFCardHeaderTextFirstLine .sapMText,
 .amzKpiCard .sapFCardHeaderTextFirstLine .sapMTitleStyleAuto,
+.amzKpiCard .sapFCardHeaderMainTitle,
+.amzKpiCard .sapFCardHeaderMainTitle .sapMText,
+.amzKpiCard .sapFCardHeaderMainTitle .sapMTitle {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: var(--rcn-text) !important;
+  line-height: 1.15 !important;
+}
+
 .amzKpiCard .sapFCardHeaderTextSecondLine .sapMText,
 .amzKpiCard .sapFCardHeaderTextSecondLine .sapMTitle,
 .amzKpiCard .sapFCardStatus,
-.amzKpiCard .sapFCardHeaderMainTitle,
-.amzKpiCard .sapFCardHeaderMainTitle .sapMText,
-.amzKpiCard .sapFCardHeaderMainTitle .sapMTitle,
 .amzKpiCard .sapFCardHeaderMainSubtitle,
 .amzKpiCard .sapFCardHeaderMainSubtitle .sapMText,
 .amzKpiCard .sapFCardHeaderSubtitle .sapMText {
-  font-size: 12px !important;
-  line-height: 1.25 !important;
-}
-
-.amzKpiCard .sapFCardHeaderTextFirstLine .sapMTitle,
-.amzKpiCard .sapFCardHeaderTextFirstLine .sapMText,
-.amzKpiCard .sapFCardHeaderMainTitle,
-.amzKpiCard .sapFCardHeaderMainTitle .sapMTitle {
-  font-weight: 700 !important;
-  color: var(--amz-ink) !important;
-}
-
-.amzKpiCard .sapFCardHeaderTextSecondLine .sapMText,
-.amzKpiCard .sapFCardHeaderMainSubtitle,
-.amzKpiCard .sapFCardHeaderMainSubtitle .sapMText {
+  font-size: 9px !important;
   font-weight: 400 !important;
-  color: var(--amz-muted) !important;
+  color: var(--rcn-text-muted) !important;
+  line-height: 1.1 !important;
 }
 
+.amzKpiCard .sapFCardStatus {
+  font-size: 8.5px !important;
+  color: var(--rcn-text-muted) !important;
+  line-height: 1.1 !important;
+}
+
+/* Top accent borders — semantic meaning */
 .amzKpiCardPrimary {
-  border-top: 2px solid var(--amz-primary) !important;
+  border-top: 2.5px solid var(--rcn-primary) !important;
 }
 
 .amzKpiCardWarn {
-  border-top: 2px solid var(--amz-warn) !important;
+  border-top: 2.5px solid var(--rcn-warning) !important;
 }
 
 .amzKpiCardOpen {
-  border-top: 2px solid var(--amz-open) !important;
+  border-top: 2.5px solid var(--rcn-success) !important;
 }
 
 .amzKpiCardMismatch {
-  border-top: 2px solid #a100c2 !important;
+  border-top: 2.5px solid var(--rcn-mismatch) !important;
 }
 
+/* Future placeholder cards */
 .amzKpiCardFuture {
-  border-top: 2px dashed #b7c4d4 !important;
-  background: repeating-linear-gradient(
-    -45deg,
-    #fafbfc,
-    #fafbfc 8px,
-    #f4f7fa 8px,
-    #f4f7fa 16px
-  ) !important;
-  min-height: 3.5rem;
+  border-top: 2.5px dashed #b7c4d4 !important;
+  background: repeating-linear-gradient(-45deg,
+      #fafbfc, #fafbfc 8px,
+      #f4f7fa 8px, #f4f7fa 16px) !important;
+  min-height: 2.5rem;
 }
 
 .amzKpiFutureBody {
-  padding: 0.5rem 0.6rem;
+  padding: 4px 8px;
   align-items: center;
   text-align: center;
-  gap: 0.15rem;
+  gap: 2px;
 }
 
 .amzKpiFutureTitle {
-  color: var(--amz-slate) !important;
+  color: var(--rcn-text-secondary) !important;
   font-weight: 600 !important;
-  font-size: 0.7rem !important;
+  font-size: 11px !important;
 }
 
 .amzKpiFutureHint {
-  color: var(--amz-muted) !important;
-  font-size: 0.55rem !important;
+  color: var(--rcn-text-muted) !important;
+  font-size: 9px !important;
 }
 
+/* Card content container */
+.amzKpiCard .sapFCardContent,
+.amzKpiCard.sapFCard .sapFCardContent {
+  min-height: 0 !important;
+  height: auto !important;
+  padding: 0 !important;
+}
+
+/* KPI body */
 .amzKpiBody {
-  padding: 0.05rem 0.5rem 0.3rem;
+  padding: 1px 8px 3px !important;
   width: 100%;
   box-sizing: border-box;
 }
@@ -380,36 +926,37 @@ body {
   display: flex !important;
   width: 100% !important;
   box-sizing: border-box;
-  gap: 0.5rem;
+  gap: 6px !important;
   align-items: flex-end !important;
   justify-content: space-between !important;
 }
 
-.amzKpiMetrics > .sapMFlexItem:first-child {
+.amzKpiMetrics>.sapMFlexItem:first-child {
   flex: 1 1 auto !important;
   min-width: 0;
 }
 
-.amzKpiMetrics > .sapMFlexItem:last-child {
+.amzKpiMetrics>.sapMFlexItem:last-child {
   flex: 0 0 auto !important;
   margin-left: auto !important;
 }
 
+/* PRIMARY KPI NUMBER — compact 15px */
 .amzKpiAmount {
-  font-size: 0.95rem !important;
+  font-size: 15px !important;
   font-weight: 700 !important;
-  color: var(--amz-ink) !important;
-  letter-spacing: -0.02em;
+  color: var(--rcn-text) !important;
+  letter-spacing: -0.01em;
   line-height: 1.1 !important;
   font-variant-numeric: tabular-nums;
 }
 
 .amzKpiAmountLabel,
 .amzKpiCountLabel {
-  color: var(--amz-muted) !important;
-  font-size: 0.55rem !important;
+  color: var(--rcn-text-muted) !important;
+  font-size: 8.5px !important;
   margin-top: 0 !important;
-  line-height: 1.1 !important;
+  line-height: 1 !important;
 }
 
 .amzKpiFooter {
@@ -432,80 +979,107 @@ body {
 }
 
 .amzKpiCount {
-  font-size: 0.82rem !important;
-  font-weight: 700 !important;
-  color: var(--amz-slate) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--rcn-text-secondary) !important;
   font-variant-numeric: tabular-nums;
   line-height: 1.1 !important;
 }
 
 .amzKpiGlyph {
-  font-size: 0.85rem !important;
-  opacity: 0.85;
-  margin-left: 0.25rem;
+  font-size: 11px !important;
+  opacity: 0.7;
+  margin-left: 2px !important;
   align-self: flex-end;
 }
 
-.amzKpiGlyphPrimary { color: var(--amz-primary) !important; }
-.amzKpiGlyphWarn { color: var(--amz-warn) !important; }
-.amzKpiGlyphOpen { color: var(--amz-open) !important; }
-.amzKpiGlyphMismatch { color: #a100c2 !important; }
+.amzKpiGlyphPrimary {
+  color: var(--rcn-primary) !important;
+}
 
-/* —— Mix / composition —— */
+.amzKpiGlyphWarn {
+  color: var(--rcn-warning) !important;
+}
+
+.amzKpiGlyphOpen {
+  color: var(--rcn-success) !important;
+}
+
+.amzKpiGlyphMismatch {
+  color: var(--rcn-mismatch) !important;
+}
+
+/* Navigation row in clickable cards */
+.amzKpiCardNavRow {
+  padding-top: 1px !important;
+  margin-top: 1px !important;
+  border-top: 1px dashed var(--rcn-border-light) !important;
+  line-height: 1 !important;
+}
+
+.amzKpiCardLink {
+  font-size: 8.5px !important;
+  font-weight: 600 !important;
+  color: var(--rcn-primary) !important;
+  text-decoration: none !important;
+  line-height: 1 !important;
+}
+
+.amzKpiCardLink:hover {
+  text-decoration: underline !important;
+  color: var(--rcn-primary-hover) !important;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   MIX / COMPOSITION CARDS
+   ══════════════════════════════════════════════════════════════════ */
 .amzComposeCard {
   flex: 0 0 auto;
-  margin: 0.35rem 0 0 !important;
-  border-radius: 0.4rem !important;
-  border: 1px solid var(--amz-line) !important;
-  box-shadow: none !important;
-  background: #fafbfc !important;
+  margin: var(--rcn-space-sm) 0 0 !important;
+  border-radius: var(--rcn-radius-md) !important;
+  border: 1px solid var(--rcn-border) !important;
+  box-shadow: var(--rcn-shadow-card) !important;
+  background: var(--rcn-surface-alt) !important;
 }
 
 .amzComposeCard .sapFCardHeader {
-  padding: 0.2rem 0.5rem 0 !important;
+  padding: 10px 16px 0 !important;
 }
 
-/* Mix card title + subtitle — same 12px as KPI headers (UI5 1.136 nested Title/Text) */
 .amzComposeCard .sapFCardHeaderTextFirstLine .sapMTitle,
 .amzComposeCard .sapFCardHeaderTextFirstLine .sapMText,
 .amzComposeCard .sapFCardHeaderTextFirstLine .sapMTitleStyleAuto,
+.amzComposeCard .sapFCardHeaderMainTitle,
+.amzComposeCard .sapFCardHeaderMainTitle .sapMText,
+.amzComposeCard .sapFCardHeaderMainTitle .sapMTitle {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--rcn-text) !important;
+  line-height: 1.3 !important;
+}
+
 .amzComposeCard .sapFCardHeaderTextSecondLine .sapMText,
 .amzComposeCard .sapFCardHeaderTextSecondLine .sapMTitle,
 .amzComposeCard .sapFCardStatus,
-.amzComposeCard .sapFCardHeaderMainTitle,
-.amzComposeCard .sapFCardHeaderMainTitle .sapMText,
-.amzComposeCard .sapFCardHeaderMainTitle .sapMTitle,
 .amzComposeCard .sapFCardHeaderMainSubtitle,
 .amzComposeCard .sapFCardHeaderMainSubtitle .sapMText,
 .amzComposeCard .sapFCardHeaderSubtitle .sapMText {
-  font-size: 12px !important;
-  line-height: 1.25 !important;
-}
-
-.amzComposeCard .sapFCardHeaderTextFirstLine .sapMTitle,
-.amzComposeCard .sapFCardHeaderTextFirstLine .sapMText,
-.amzComposeCard .sapFCardHeaderMainTitle,
-.amzComposeCard .sapFCardHeaderMainTitle .sapMTitle {
-  font-weight: 700 !important;
-  color: var(--amz-ink) !important;
-}
-
-.amzComposeCard .sapFCardHeaderTextSecondLine .sapMText,
-.amzComposeCard .sapFCardHeaderMainSubtitle,
-.amzComposeCard .sapFCardHeaderMainSubtitle .sapMText {
+  font-size: 11px !important;
   font-weight: 400 !important;
-  color: var(--amz-muted) !important;
+  color: var(--rcn-text-muted) !important;
+  line-height: 1.3 !important;
 }
 
 .amzComposeBody {
-  padding: 0.1rem 0.5rem 0.3rem;
-  gap: 0.25rem;
+  padding: 6px 16px 14px;
+  gap: var(--rcn-space-sm);
 }
 
 .amzComposeBar {
   display: flex !important;
   width: 100%;
-  height: 0.35rem;
+  height: 6px;
   border-radius: 999px;
   overflow: hidden;
   background: #d8e0ea;
@@ -515,60 +1089,825 @@ body {
 .amzComposeSegOpen,
 .amzComposeSegOther {
   display: block;
-  height: 0.35rem !important;
-  min-height: 0.35rem;
+  height: 6px !important;
+  min-height: 6px;
 }
 
-.amzComposeSegBlocked { background: var(--amz-warn) !important; }
-.amzComposeSegOpen { background: var(--amz-open) !important; }
-.amzComposeSegOther { background: #94a6b8 !important; }
+.amzComposeSegBlocked {
+  background: var(--rcn-warning) !important;
+}
+
+.amzComposeSegOpen {
+  background: var(--rcn-success) !important;
+}
+
+.amzComposeSegOther {
+  background: #94a6b8 !important;
+}
 
 .amzComposeLegend {
-  gap: 0.75rem;
+  gap: var(--rcn-space-md);
 }
 
 .amzLegendItem {
-  gap: 0.3rem;
+  gap: var(--rcn-space-xs);
 }
 
 .amzLegendItem .sapMText {
-  font-size: 10px !important;
-  color: var(--amz-slate) !important;
-  line-height: 1.2 !important;
+  font-size: 11px !important;
+  color: var(--rcn-text-secondary) !important;
+  line-height: 1.3 !important;
 }
 
 .amzDot {
   display: inline-block;
-  width: 0.45rem;
-  height: 0.45rem;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
-.amzDotWarn { background: var(--amz-warn); }
-.amzDotOpen { background: var(--amz-open); }
-.amzDotOther { background: #94a6b8; }
+.amzDotWarn {
+  background: var(--rcn-warning);
+}
 
-.amzDashFootnote {
-  flex: 0 0 auto;
-  margin: 0 !important;
-  color: var(--amz-muted) !important;
-  font-size: 0.58rem !important;
+.amzDotOpen {
+  background: var(--rcn-success);
+}
+
+.amzDotOther {
+  background: #94a6b8;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   EXCEPTION SUMMARY CHIPS
+   Compact 58px operational tiles with active filter indicators
+   ══════════════════════════════════════════════════════════════════ */
+.amzExceptionSummary {
+  gap: 8px !important;
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  display: flex !important;
+  margin-bottom: 0 !important;
+}
+
+.amzExceptionChip {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  width: auto !important;
+  padding: 6px 12px !important;
+  border-radius: var(--rcn-radius-sm) !important;
+  border: 1px solid var(--rcn-border) !important;
+  background: var(--rcn-surface) !important;
+  box-sizing: border-box !important;
+  box-shadow: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+  height: 58px !important;
+  min-height: 58px !important;
+  max-height: 58px !important;
+  transition: all 120ms ease !important;
+}
+
+.amzKpiTileTop {
+  width: 100% !important;
+  line-height: 1 !important;
+}
+
+.amzExceptionChipLabel {
+  font-size: 11px !important;
+  color: var(--rcn-text-muted) !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.04em !important;
+  font-weight: 700 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.amzExceptionChipValue {
+  font-size: 20px !important;
+  margin: 2px 0 0 0 !important;
+  font-variant-numeric: tabular-nums !important;
+  letter-spacing: -0.02em !important;
+  color: var(--rcn-text) !important;
+  line-height: 1.1 !important;
+  font-weight: 700 !important;
+}
+
+.amzExceptionChipMismatch {
+  border-left: 3px solid #ea580c !important;
+}
+
+.amzExceptionChipOrder,
+.amzExceptionChipRefund {
+  border-left: 3px solid var(--rcn-critical) !important;
+}
+
+.amzExceptionChipBlocked {
+  border-left: 3px solid var(--rcn-warning) !important;
+}
+
+.amzExceptionChipClickable {
+  cursor: pointer !important;
+}
+
+.amzExceptionChipClickable:hover {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+
+/* Selected active KPI tile */
+.amzKpiTileSelected {
+  background: #eff6ff !important;
+  border-color: var(--rcn-primary) !important;
+  box-shadow: 0 0 0 1px var(--rcn-primary) inset !important;
+}
+
+.amzKpiTileSelected .amzExceptionChipValue {
+  color: var(--rcn-primary) !important;
+}
+
+.amzKpiTileActiveTag {
+  font-size: 9px !important;
+  font-weight: 700 !important;
+  color: #ffffff !important;
+  background: var(--rcn-primary) !important;
+  padding: 1px 5px !important;
+  border-radius: 3px !important;
+  letter-spacing: 0.05em !important;
   line-height: 1.2 !important;
 }
 
-/* Future slots: hidden by default so the viewport stays scroll-free */
+.amzChipFilterLink {
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  color: var(--rcn-primary) !important;
+  text-decoration: none !important;
+  padding: 1px 6px !important;
+  border-radius: 9999px !important;
+  background: rgba(10, 110, 209, 0.08) !important;
+  border: 1px solid rgba(10, 110, 209, 0.2) !important;
+  line-height: 1.2 !important;
+}
+
+.amzChipFilterLink:hover {
+  background: var(--rcn-primary) !important;
+  color: #ffffff !important;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   EXCEPTION TABLE PANEL & UNIFIED WORKBENCH TOOLBAR
+   ══════════════════════════════════════════════════════════════════ */
+.amzExceptionPanel.amzPanel {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  padding: 0 !important;
+  background: var(--rcn-surface) !important;
+  border: 1px solid var(--rcn-border) !important;
+  border-radius: var(--rcn-radius-sm) !important;
+  box-shadow: none !important;
+}
+
+.amzUnifiedToolbar {
+  min-height: 38px !important;
+  height: 38px !important;
+  padding: 0 10px !important;
+  background: var(--rcn-surface) !important;
+  border-bottom: 1px solid var(--rcn-border) !important;
+  box-sizing: border-box !important;
+  gap: 10px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-wrap: nowrap !important;
+}
+
+.amzToolbarLeftGroup {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+.amzToolbarLeftGroup .amzSectionTitle {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  color: var(--rcn-text) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 1 !important;
+  white-space: nowrap !important;
+}
+
+.amzRecordCountBadge {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: var(--rcn-text-muted) !important;
+  background: var(--rcn-surface-alt) !important;
+  border: 1px solid var(--rcn-border) !important;
+  padding: 1px 7px !important;
+  border-radius: 12px !important;
+  white-space: nowrap !important;
+  line-height: 16px !important;
+}
+
+.amzReconciliationStrip {
+  gap: 6px !important;
+  margin-left: 4px !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+.amzReconcilBadge {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  font-variant-numeric: tabular-nums !important;
+  padding: 1px 7px !important;
+  border-radius: 4px !important;
+  line-height: 18px !important;
+  white-space: nowrap !important;
+}
+
+.amzReconcilAmz {
+  background: #f0fdf4 !important;
+  color: #15803d !important;
+  border: 1px solid #bbf7d0 !important;
+}
+
+.amzReconcilSap {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border: 1px solid #bfdbfe !important;
+}
+
+.amzReconcilDiff {
+  background: #fefce8 !important;
+  color: #a16207 !important;
+  border: 1px solid #fef08a !important;
+  font-weight: 700 !important;
+}
+
+.amzToolbarRightGroup {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex: 0 0 auto !important;
+  flex-wrap: nowrap !important;
+}
+
+.amzGlobalSearchField.sapMSF {
+  height: 28px !important;
+  min-height: 28px !important;
+  max-height: 28px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+.amzGlobalSearchField .sapMSFF {
+  height: 28px !important;
+  min-height: 28px !important;
+  max-height: 28px !important;
+  border-radius: var(--rcn-radius-sm) !important;
+  border: 1px solid var(--rcn-border) !important;
+  background: var(--rcn-surface) !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+.amzGlobalSearchField .sapMSFI {
+  height: 26px !important;
+  line-height: 26px !important;
+  font-size: 11.5px !important;
+  padding: 0 24px 0 8px !important;
+  box-sizing: border-box !important;
+  border: none !important;
+  background: transparent !important;
+}
+
+.amzGlobalSearchField .sapMSFS {
+  height: 26px !important;
+  line-height: 26px !important;
+  width: 24px !important;
+  font-size: 11px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.amzCategorySelect.sapMSlt {
+  height: 28px !important;
+  min-height: 28px !important;
+  max-height: 28px !important;
+  border-radius: var(--rcn-radius-sm) !important;
+  border: 1px solid var(--rcn-border) !important;
+  background: var(--rcn-surface) !important;
+  margin: 0 !important;
+  padding: 0 4px !important;
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+.amzCategorySelect .sapMSltLabel {
+  font-size: 11.5px !important;
+  line-height: 26px !important;
+  height: 26px !important;
+  padding: 0 6px !important;
+  margin: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+.amzCategorySelect .sapMSltArrow {
+  height: 26px !important;
+  line-height: 26px !important;
+  width: 18px !important;
+  font-size: 10px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  border: none !important;
+  background: transparent !important;
+}
+
+.amzToolbarRightGroup .sapMBtn {
+  height: 28px !important;
+  min-height: 28px !important;
+  max-height: 28px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  vertical-align: middle !important;
+}
+
+.amzToolbarRightGroup .sapMBtnInner {
+  height: 28px !important;
+  min-height: 28px !important;
+  max-height: 28px !important;
+  line-height: 26px !important;
+  padding: 0 9px !important;
+  font-size: 11.5px !important;
+  border-radius: var(--rcn-radius-sm) !important;
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.amzToolbarRightGroup .sapMBtnContent {
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  line-height: 26px !important;
+  white-space: nowrap !important;
+}
+
+.amzToolbarRightGroup .sapMBtnIcon {
+  font-size: 12px !important;
+  line-height: 26px !important;
+  height: 26px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   ACTIVE FILTER CHIPS STRIP
+   Compact 26px single-line bar with individual dismiss
+   ══════════════════════════════════════════════════════════════════ */
+.amzActiveFilterBar {
+  min-height: 26px !important;
+  padding: 3px 12px !important;
+  background: #f8fafc !important;
+  border-bottom: 1px solid var(--rcn-border) !important;
+  gap: 6px !important;
+  box-sizing: border-box !important;
+}
+
+.amzActiveFilterLabel {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: var(--rcn-text-muted) !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.04em !important;
+}
+
+.amzActiveFilterChipsList {
+  gap: 4px !important;
+  flex-wrap: wrap !important;
+}
+
+.amzFilterChip {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 12px !important;
+  padding: 1px 3px 1px 8px !important;
+  height: 22px !important;
+  box-sizing: border-box !important;
+  gap: 2px !important;
+}
+
+.amzFilterChipText {
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  color: var(--rcn-text) !important;
+  line-height: 20px !important;
+}
+
+.amzFilterChipCloseBtn.sapMBtn {
+  height: 18px !important;
+  width: 18px !important;
+  min-width: 18px !important;
+}
+
+.amzFilterChipCloseBtn .sapMBtnInner {
+  height: 18px !important;
+  width: 18px !important;
+  min-width: 18px !important;
+  padding: 0 !important;
+  line-height: 18px !important;
+  border: none !important;
+}
+
+.amzFilterChipCloseBtn .sapMBtnIcon {
+  font-size: 9px !important;
+  line-height: 18px !important;
+  color: #64748b !important;
+}
+
+.amzFilterChipCloseBtn:hover .sapMBtnIcon {
+  color: var(--rcn-critical) !important;
+}
+
+.amzClearAllLink {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: var(--rcn-primary) !important;
+  margin-left: 6px !important;
+  cursor: pointer !important;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   HIGH-DENSITY ENTERPRISE TABLE
+   35px rows, tabular numbers, monospace IDs, sticky headers
+   ══════════════════════════════════════════════════════════════════ */
+.amzExceptionTable {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+.amzExceptionTable .sapMListTbl {
+  width: 100% !important;
+  table-layout: fixed !important;
+  border-collapse: collapse !important;
+}
+
+/* Column headers — strictly top-aligned with identical geometry */
+.amzExceptionTable .sapMListTblHeader,
+.amzExceptionTable .sapMListTbl th {
+  padding: 5px 6px 7px 6px !important;
+  vertical-align: top !important;
+  background: #f8fafc !important;
+  border-bottom: 2px solid #cbd5e1 !important;
+  border-right: 1px solid #edf2f7 !important;
+  box-sizing: border-box !important;
+  height: auto !important;
+  min-height: 36px !important;
+}
+
+.amzExceptionTable .sapMListTbl th:last-child {
+  border-right: none !important;
+}
+
+.amzColHeaderBox {
+  width: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: 4px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+  text-align: left !important;
+}
+
+.amzColHeaderTop {
+  width: 100% !important;
+  height: 20px !important;
+  min-height: 20px !important;
+  max-height: 20px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 3px !important;
+  box-sizing: border-box !important;
+}
+
+.amzColHeaderLink {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: #334155 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.04em !important;
+  text-decoration: none !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  line-height: 20px !important;
+}
+
+.amzColHeaderLink:hover {
+  color: var(--rcn-primary) !important;
+}
+
+.amzColSortIcon {
+  font-size: 10.5px !important;
+  color: #94a3b8 !important;
+  cursor: pointer !important;
+  padding: 0 !important;
+  line-height: 20px !important;
+  transition: color 0.15s ease;
+}
+
+.amzColSortIcon:hover {
+  color: var(--rcn-primary) !important;
+}
+
+/* In-column filter inputs when expanded — Unified 25px high-density row */
+.amzColFilterControl.sapMInputBase,
+.amzColFilterControl.sapMSlt {
+  height: 25px !important;
+  min-height: 25px !important;
+  max-height: 25px !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  border: none !important;
+  vertical-align: top !important;
+}
+
+.amzColFilterControl.sapMInputBase .sapMInputBaseContentWrapper {
+  height: 25px !important;
+  min-height: 25px !important;
+  max-height: 25px !important;
+  border-radius: 4px !important;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) inset !important;
+  padding: 0 5px !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  align-items: center !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.amzColFilterControl.sapMSlt {
+  height: 25px !important;
+  min-height: 25px !important;
+  max-height: 25px !important;
+  border-radius: 4px !important;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) inset !important;
+  padding: 0 3px 0 5px !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.amzColFilterControl .sapMInputBaseInner {
+  font-size: 11px !important;
+  font-family: inherit !important;
+  height: 23px !important;
+  line-height: 23px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-sizing: border-box !important;
+  color: #1e293b !important;
+}
+
+.amzColFilterControl .sapMInputBaseInner::placeholder {
+  color: #94a3b8 !important;
+  font-size: 10.5px !important;
+  font-style: normal !important;
+}
+
+.amzColFilterControl .sapMSltLabel {
+  font-size: 11px !important;
+  font-family: inherit !important;
+  height: 23px !important;
+  line-height: 23px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  color: #1e293b !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+.amzColFilterControl .sapMSltArrow {
+  height: 23px !important;
+  line-height: 23px !important;
+  width: 16px !important;
+  font-size: 9.5px !important;
+  color: #64748b !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  border: none !important;
+  background: transparent !important;
+}
+
+.amzColFilterControl .sapMInputBaseClearButton {
+  height: 23px !important;
+  line-height: 23px !important;
+  width: 16px !important;
+  font-size: 9.5px !important;
+  color: #94a3b8 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+/* Hover states */
+.amzColFilterControl.sapMSlt:hover,
+.amzColFilterControl.sapMInputBase:hover .sapMInputBaseContentWrapper {
+  border-color: #94a3b8 !important;
+}
+
+/* Clean, modern focus states without thick offset outlines */
+.amzColFilterControl.sapMSlt:focus,
+.amzColFilterControl.sapMSlt.sapMFocus,
+.amzColFilterControl.sapMSlt:focus-visible,
+.amzColFilterControl.sapMInputBase .sapMInputBaseContentWrapper:focus-within,
+.amzColFilterControl.sapMInputBase.sapMFocus .sapMInputBaseContentWrapper {
+  outline: none !important;
+  border-color: var(--rcn-primary) !important;
+  box-shadow: 0 0 0 2px rgba(10, 110, 209, 0.2) !important;
+}
+
+/* Data rows */
+.amzExceptionTableRow,
+.amzExceptionTable .sapMListTbl td {
+  padding: 5px 10px !important;
+  vertical-align: middle !important;
+  border-bottom: 1px solid #edf2f7 !important;
+  border-right: none !important;
+  box-sizing: border-box !important;
+  height: var(--tbl-row-height) !important;
+  font-size: 12px !important;
+}
+
+.amzExceptionTable .sapMListTbl tr:hover td {
+  background-color: #f1f5f9 !important;
+}
+
+/* Monospace IDs */
+.amzExceptionMono {
+  font-family: "IBM Plex Mono", "SF Mono", Consolas, Menlo, monospace !important;
+  font-size: 12px !important;
+  color: #1e293b !important;
+  letter-spacing: -0.01em !important;
+}
+
+.amzOrderIdCell,
+.amzDocIdCell {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  display: block !important;
+  line-height: 20px !important;
+}
+
+/* Numeric amounts */
+.amzExceptionAmount .sapMObjectNumberText {
+  font-family: "IBM Plex Mono", "SF Mono", Consolas, Menlo, monospace !important;
+  font-variant-numeric: tabular-nums !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: #0f172a !important;
+}
+
+.amzExceptionAmount .sapMObjectNumberUnit {
+  font-size: 10.5px !important;
+  color: #64748b !important;
+  margin-left: 2px !important;
+}
+
+/* Badges */
+.amzExceptionBadge.sapMObjStatus {
+  height: 20px !important;
+  line-height: 20px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  padding: 0 6px !important;
+  border-radius: 3px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+}
+
+.amzTypeBadge {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: #475569 !important;
+  background: #f1f5f9 !important;
+  padding: 1px 6px !important;
+  border-radius: 3px !important;
+  display: inline-block !important;
+  line-height: 18px !important;
+}
+
+/* Empty State */
+.amzTableEmptyBox {
+  padding: 32px 16px !important;
+  text-align: center !important;
+}
+
+.amzTableEmptyIcon {
+  font-size: 32px !important;
+  color: #94a3b8 !important;
+  margin-bottom: 8px !important;
+}
+
+.amzTableEmptyTitle {
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  color: var(--rcn-text) !important;
+  margin: 0 0 4px 0 !important;
+}
+
+.amzTableEmptySubtext {
+  font-size: 12px !important;
+  color: var(--rcn-text-muted) !important;
+  max-width: 28rem !important;
+  margin-bottom: 8px !important;
+}
+
+.amzTableEmptyLink {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--rcn-primary) !important;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   FOOTER NOTE
+   ══════════════════════════════════════════════════════════════════ */
+.amzDashFootnote {
+  font-size: 10px !important;
+  color: #94a3b8 !important;
+  text-align: center !important;
+  padding: 3px 0 2px !important;
+  width: 100% !important;
+  display: block !important;
+  letter-spacing: 0.02em !important;
+  margin: 0 !important;
+}
+
+
+/* Future slots: hidden by default */
 .amzPanelFuture {
   display: none !important;
 }
 
+
+/* ══════════════════════════════════════════════════════════════════
+   RESPONSIVE DESIGN
+   ══════════════════════════════════════════════════════════════════ */
 @media (max-width: 960px) {
+
   html,
   body {
     overflow: auto;
   }
 
-  .amzDashPage > section,
+  .amzDashPage>section,
   .amzDashPage .sapMPageEnableScrolling,
   .amzDashPage .sapMPageScroll {
     overflow: auto !important;
@@ -578,7 +1917,7 @@ body {
     height: auto;
     min-height: 100%;
     overflow: visible;
-    padding: 0.65rem;
+    padding: 12px;
   }
 
   .amzPanelStack {
@@ -594,11 +1933,11 @@ body {
   }
 
   .amzDashTitle {
-    font-size: 1.05rem !important;
+    font-size: 16px !important;
   }
 
   .amzKpiAmount {
-    font-size: 1.1rem !important;
+    font-size: 15px !important;
   }
 
   .amzSectionFilter {
@@ -608,136 +1947,62 @@ body {
   .amzDashFilterTextDark {
     white-space: normal;
   }
-}
 
-.amzExceptionSummary {
-  gap: 0.55rem;
-  flex: 0 0 auto;
-  width: 100%;
-  display: flex !important;
-}
-
-.amzExceptionChip {
-  flex: 1 1 0 !important;
-  min-width: 0;
-  width: auto;
-  padding: 0.45rem 0.75rem;
-  border-radius: var(--amz-radius);
-  border: 1px solid var(--amz-line);
-  background: var(--amz-card);
-  box-sizing: border-box;
-}
-
-.amzExceptionChipLabel {
-  font-size: 0.58rem !important;
-  color: var(--amz-muted) !important;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: 600 !important;
-  white-space: nowrap;
-}
-
-.amzExceptionChipValue {
-  font-size: 1.25rem !important;
-  margin: 0.12rem 0 0 !important;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  color: var(--amz-ink) !important;
-  line-height: 1.15 !important;
-}
-
-.amzExceptionChipMismatch {
-  border-color: #f0c27a;
-  background: var(--amz-warn-soft);
-}
-
-.amzExceptionChipOrder,
-.amzExceptionChipRefund {
-  border-color: #f5b7b1;
-  background: #fdecea;
-}
-
-.amzExceptionPanel.amzPanel {
-  flex: 1 1 auto !important;
-  width: 100% !important;
-  max-width: none !important;
-  min-width: 0;
-  overflow: visible;
-  display: flex !important;
-  flex-direction: column !important;
-}
-
-.amzExceptionsShell {
-  height: auto;
-  min-height: 100%;
-  overflow: visible;
-}
-
-.amzExceptionToolbar {
-  gap: 0.75rem;
-}
-
-.amzExceptionRowCount {
-  color: var(--amz-muted) !important;
-  font-size: 0.7rem !important;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.amzExceptionTable {
-  flex: 1 1 auto;
-  width: 100%;
-  font-size: 0.75rem;
-}
-
-.amzExceptionTable .sapMListTbl {
-  width: 100% !important;
-  table-layout: fixed !important;
-}
-
-.amzExceptionTable .sapMListTbl th,
-.amzExceptionTable .sapMListTbl td {
-  padding-top: 0.35rem !important;
-  padding-bottom: 0.35rem !important;
-  vertical-align: middle !important;
-}
-
-.amzExceptionTable .sapMListTbl th .sapMText {
-  font-size: 0.68rem !important;
-  font-weight: 700 !important;
-  color: var(--amz-muted) !important;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.amzExceptionMono {
-  font-family: "IBM Plex Mono", "Consolas", "Menlo", monospace !important;
-  font-size: 0.72rem !important;
-  color: var(--amz-slate) !important;
-  letter-spacing: -0.01em;
-}
-
-.amzExceptionAmount .sapMObjectNumberText,
-.amzExceptionAmount .sapMObjectNumberUnit {
-  font-variant-numeric: tabular-nums;
-  font-size: 0.75rem !important;
-}
-
-.amzExceptionAmount .sapMObjectNumber {
-  justify-content: flex-end;
-}
-
-.amzExceptionStatus .sapMObjStatusText {
-  font-size: 0.72rem !important;
-  white-space: nowrap;
-}
-
-@media (max-width: 960px) {
   .amzExceptionSummary {
     flex-wrap: wrap !important;
   }
 
-  .amzExceptionChip {
-    flex: 1 1 calc(50% - 0.3rem) !important;
+  .amzExceptionChip,
+  .amzExceptionTile {
+    flex: 1 1 calc(50% - 6px) !important;
+  }
+
+  /* Tabs: 2x2 grid */
+  .amzDashTabBar .sapMITBHead {
+    flex-wrap: wrap !important;
+  }
+
+  .amzDashTabBar .sapMITBHead>.sapMITBItem:not(.sapMITBOverflow):not(.sapMITBFilterOverflow):not([id*="overflow"]),
+  .amzDashTabBar .sapMITBItem:not(.sapMITBOverflow):not(.sapMITBFilterOverflow):not([id*="overflow"]) {
+    flex: 1 1 50% !important;
+    width: 50% !important;
+    max-width: 50% !important;
+  }
+}
+
+@media (max-width: 600px) {
+  .amzDashShell {
+    padding: var(--rcn-space-sm);
+  }
+
+  .amzDashHero {
+    padding: var(--rcn-space-sm) var(--rcn-space-md);
+  }
+
+  .amzDashTitle {
+    font-size: 15px !important;
+  }
+
+  .amzKpiAmount {
+    font-size: 14px !important;
+  }
+
+  .amzExceptionChip,
+  .amzExceptionTile {
+    flex: 1 1 100% !important;
+  }
+
+  /* Tabs: single column */
+  .amzDashTabBar .sapMITBHead>.sapMITBItem:not(.sapMITBOverflow):not(.sapMITBFilterOverflow):not([id*="overflow"]),
+  .amzDashTabBar .sapMITBItem:not(.sapMITBOverflow):not(.sapMITBFilterOverflow):not([id*="overflow"]) {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    border-right: none !important;
+    border-bottom: 1px solid var(--rcn-border-light) !important;
+  }
+
+  .amzDashTabBar .sapMITBItem:last-of-type {
+    border-bottom: none !important;
   }
 }

@@ -176,3 +176,27 @@ export function formatODataDates(
 
   return value;
 }
+
+/**
+ * Normalize S/4 OData date value (/Date(...)/, ISO string, or Date) to YYYY-MM-DD.
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function toDocumentDate(value) {
+  if (value == null || value === '') {
+    return '';
+  }
+  if (typeof value === 'string') {
+    const parsed = parseODataV2Date(value);
+    if (parsed) {
+      return formatEdmDate(parsed);
+    }
+    if (/^\d{4}-\d{2}-\d{2}/.test(value)) {
+      return value.slice(0, 10);
+    }
+  } else if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return formatEdmDate(value);
+  }
+  return '';
+}

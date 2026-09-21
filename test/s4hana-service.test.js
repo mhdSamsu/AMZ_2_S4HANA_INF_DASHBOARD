@@ -230,6 +230,8 @@ describe('buildAmazonSalesOrderDashboard', () => {
     assert.equal(result.deliveryBlocked.totalAmount, 125);
     assert.equal(result.openOrders.count, 2);
     assert.equal(result.openOrders.totalAmount, 150.5);
+    assert.equal(result.completedOrders.count, 1);
+    assert.equal(result.completedOrders.totalAmount, 25);
     assert.equal(result.calendarDate, '2026-09-16');
     assert.match(result.filterDescription, /CalendarDate\(SalesOrderDate\)='2026-09-16'/);
   });
@@ -242,7 +244,7 @@ describe('buildAmazonSalesOrderDashboard', () => {
 });
 
 describe('buildAmazonCreditMemoDashboard', () => {
-  it('aggregates count and amount for all / billing block 02 / open A', async () => {
+  it('aggregates count and amount for all / billing block 02 / open A / completed C', async () => {
     const { buildAmazonCreditMemoDashboard } = await import(
       '../srv/lib/s4/s4-credit-memo-kpis.js'
     );
@@ -281,6 +283,8 @@ describe('buildAmazonCreditMemoDashboard', () => {
     assert.equal(result.billingBlocked.totalAmount, 90);
     assert.equal(result.openCreditMemos.count, 2);
     assert.equal(result.openCreditMemos.totalAmount, 100);
+    assert.equal(result.completedCreditMemos.count, 1);
+    assert.equal(result.completedCreditMemos.totalAmount, 10);
     assert.match(
       result.filterDescription,
       /CalendarDate\(CreditMemoRequestDate\)='2026-09-01'/

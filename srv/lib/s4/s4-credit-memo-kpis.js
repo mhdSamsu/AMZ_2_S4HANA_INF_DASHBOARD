@@ -21,6 +21,7 @@ const DEFAULT_CREATED_BY = 'INF_AMZN_QS4';
 const DEFAULT_SOLD_TO = '1222689';
 const BILLING_BLOCK_REASON = '02';
 const OPEN_PROCESS_STATUS = 'A';
+const COMPLETED_PROCESS_STATUS = 'C';
 
 /**
  * @param {{
@@ -58,6 +59,7 @@ export async function getAmazonCreditMemoKpis(params = {}) {
  */
 export function buildAmazonCreditMemoDashboard(rows, meta) {
   const all = emptySlice();
+  const completed = emptySlice();
   const billingBlocked = emptySlice();
   const open = emptySlice();
 
@@ -68,6 +70,12 @@ export function buildAmazonCreditMemoDashboard(rows, meta) {
     all.count += 1;
     all.totalAmount += amount;
     all.currency = currency;
+
+    if (String(row.OverallSDProcessStatus || '') === COMPLETED_PROCESS_STATUS) {
+      completed.count += 1;
+      completed.totalAmount += amount;
+      completed.currency = currency;
+    }
 
     if (String(row.HeaderBillingBlockReason || '') === BILLING_BLOCK_REASON) {
       billingBlocked.count += 1;
@@ -87,12 +95,14 @@ export function buildAmazonCreditMemoDashboard(rows, meta) {
     createdByUser: meta.createdByUser,
     calendarDate: meta.calendarDate,
     allCount: all.count,
+    completedCount: completed.count,
     billingBlockedCount: billingBlocked.count,
     openCount: open.count
   });
 
   return {
     allCreditMemos: roundSlice(all),
+    completedCreditMemos: roundSlice(completed),
     billingBlocked: roundSlice(billingBlocked),
     openCreditMemos: roundSlice(open),
     asOf: new Date().toISOString(),

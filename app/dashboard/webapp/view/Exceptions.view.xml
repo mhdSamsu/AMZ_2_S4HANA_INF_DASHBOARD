@@ -61,7 +61,7 @@
           class="amzDashError"
           showCloseButton="false" />
 
-        <HBox class="amzExceptionSummary" wrap="NoWrap" alignItems="Stretch" renderType="Bare">
+        <HBox class="amzExceptionSummary" wrap="Wrap" alignItems="Stretch" renderType="Bare">
           <VBox class="amzExceptionChip amzExceptionChipMismatch" renderType="Bare">
             <Text text="Amount mismatch" class="amzExceptionChipLabel" />
             <Title text="{exceptions>/amountMismatchDisplay}" level="H2" class="amzExceptionChipValue" />
@@ -74,6 +74,14 @@
             <Text text="Missing refund" class="amzExceptionChipLabel" />
             <Title text="{exceptions>/missingRefundDisplay}" level="H2" class="amzExceptionChipValue" />
           </VBox>
+          <VBox class="amzExceptionChip amzExceptionChipBlocked" renderType="Bare">
+            <Text text="Blocked order (62)" class="amzExceptionChipLabel" />
+            <Title text="{exceptions>/blockedOrderDisplay}" level="H2" class="amzExceptionChipValue" />
+          </VBox>
+          <VBox class="amzExceptionChip amzExceptionChipBlocked" renderType="Bare">
+            <Text text="Blocked refund (02)" class="amzExceptionChipLabel" />
+            <Title text="{exceptions>/blockedRefundDisplay}" level="H2" class="amzExceptionChipValue" />
+          </VBox>
         </HBox>
 
         <VBox class="amzPanel amzExceptionPanel" renderType="Bare">
@@ -82,16 +90,18 @@
               <Title text="Exception list" level="H2" class="amzSectionTitle" />
               <Text text="{exceptions>/filterDescription}" class="amzSectionHint" wrapping="false" />
             </VBox>
-            <HBox alignItems="Center" class="amzExceptionToolbar">
+            <HBox alignItems="Center" class="amzExceptionToolbar" wrap="Wrap">
               <Text text="{exceptions>/visibleCountDisplay}" class="amzExceptionRowCount" />
               <Select
                 selectedKey="{exceptions>/categoryFilter}"
                 change=".onCategoryFilterChange"
-                width="12rem">
+                width="13rem">
                 <core:Item key="ALL" text="All categories" />
                 <core:Item key="AMOUNT_MISMATCH" text="Amount mismatch" />
                 <core:Item key="MISSING_ORDER" text="Missing order" />
                 <core:Item key="MISSING_REFUND" text="Missing refund" />
+                <core:Item key="BLOCKED_ORDER" text="Blocked order" />
+                <core:Item key="BLOCKED_REFUND" text="Blocked credit memo" />
               </Select>
               <Button
                 icon="sap-icon://excel-attachment"
@@ -115,28 +125,40 @@
             class="amzExceptionTable"
             noDataText="No amount mismatch, missing order, or missing refund for this day.">
             <columns>
-              <Column width="12%" demandPopin="false">
+              <Column width="9%" demandPopin="false">
                 <Text text="Category" wrapping="false" />
               </Column>
-              <Column width="8%" hAlign="Center" demandPopin="false">
+              <Column width="4%" hAlign="Center" demandPopin="false">
                 <Text text="Type" wrapping="false" />
               </Column>
-              <Column width="16%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+              <Column width="11%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
                 <Text text="Order ID" wrapping="false" />
               </Column>
-              <Column width="14%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+              <Column width="9%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
                 <Text text="Amazon document" wrapping="false" />
               </Column>
-              <Column width="11%" hAlign="End" demandPopin="false">
+              <Column width="9%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="Posted Date (PST)" wrapping="false" />
+              </Column>
+              <Column width="9%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="FinEVENTGroup" wrapping="false" />
+              </Column>
+              <Column width="8%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="Settlement" wrapping="false" />
+              </Column>
+              <Column width="8%" hAlign="End" demandPopin="false">
                 <Text text="Amazon" wrapping="false" />
               </Column>
-              <Column width="11%" hAlign="End" demandPopin="false">
+              <Column width="8%" hAlign="End" demandPopin="false">
                 <Text text="S/4" wrapping="false" />
               </Column>
-              <Column width="16%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+              <Column width="9%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
                 <Text text="S/4 document" wrapping="false" />
               </Column>
-              <Column width="12%" hAlign="End" demandPopin="false">
+              <Column width="8%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="SAP Doc Date" wrapping="false" />
+              </Column>
+              <Column width="8%" hAlign="End" demandPopin="false">
                 <Text text="Status" wrapping="false" />
               </Column>
             </columns>
@@ -150,6 +172,9 @@
                   <Text text="{exceptions>transactionType}" wrapping="false" class="amzExceptionMono" />
                   <Text text="{exceptions>orderId}" wrapping="false" class="amzExceptionMono" />
                   <Text text="{exceptions>documentId}" wrapping="false" class="amzExceptionMono" />
+                  <Text text="{= ${exceptions>postedDatePst} || ${exceptions>postedDate} || '—' }" wrapping="false" class="amzExceptionMono" tooltip="{= ${exceptions>postedDatePst} || ${exceptions>postedDate} }" />
+                  <Text text="{= ${exceptions>finEventGroup} || '—' }" wrapping="false" class="amzExceptionMono" />
+                  <Text text="{= ${exceptions>settlement} || '—' }" wrapping="false" class="amzExceptionMono" />
                   <ObjectNumber
                     number="{exceptions>amazonAmountDisplay}"
                     unit="{exceptions>currency}"
@@ -161,9 +186,11 @@
                     emphasized="false"
                     class="amzExceptionAmount" />
                   <Text text="{exceptions>s4Document}" wrapping="false" class="amzExceptionMono" />
+                  <Text text="{= ${exceptions>s4DocumentDate} || '—' }" wrapping="false" class="amzExceptionMono" />
                   <ObjectStatus
                     text="{exceptions>transactionStatus}"
-                    state="{exceptions>statusState}" />
+                    state="{exceptions>statusState}"
+                    tooltip="{exceptions>transactionStatus}" />
                 </cells>
               </ColumnListItem>
             </items>
