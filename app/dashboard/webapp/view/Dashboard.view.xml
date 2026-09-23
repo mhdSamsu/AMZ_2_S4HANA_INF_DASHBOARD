@@ -118,7 +118,7 @@
                   formatOptions: { pattern: 'yyyy-MM-dd', UTC: false }
                 }"
                 displayFormat="MMM d, y"
-                width="9.5rem"
+                width="10.5rem"
                 change=".onCalendarDateChange"
                 class="amzDashDatePicker"
                 tooltip="Filter SalesOrderDate / CreditMemoRequestDate / Posting Date" />

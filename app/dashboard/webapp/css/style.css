@@ -178,23 +178,101 @@ body {
 
 .amzDashDatePicker {
   margin: 0;
-  width: 9.5rem !important;
+  width: 10.5rem !important;
+  min-width: 10.5rem !important;
 }
 
 .amzDashDatePicker .sapMInputBaseContentWrapper {
-  background: #fff !important;
+  background: #ffffff !important;
   border-radius: var(--rcn-radius-sm) !important;
   min-height: 32px !important;
   height: 32px !important;
   border: 1px solid rgba(255, 255, 255, 0.25) !important;
   box-sizing: border-box !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  position: relative !important;
+  overflow: hidden !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1) !important;
+}
+
+.amzDashDatePicker:hover .sapMInputBaseContentWrapper {
+  border-color: rgba(255, 255, 255, 0.6) !important;
+}
+
+.amzDashDatePicker.sapMFocus .sapMInputBaseContentWrapper,
+.amzDashDatePicker .sapMInputBaseContentWrapper:focus-within {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 1px #38bdf8 !important;
 }
 
 .amzDashDatePicker .sapMInputBaseInner {
   height: 30px !important;
   line-height: 30px !important;
   font-size: 12px !important;
-  padding: 0 8px !important;
+  font-weight: 500 !important;
+  padding-left: 9px !important;
+  padding-right: 4px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  color: #1e293b !important;
+  background: transparent !important;
+  border: none !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* Ensure the calendar icon is clearly visible with prominent SAP blue color and perfect centering */
+.amzDashDatePicker .sapMInputBaseIconContainer {
+  height: 30px !important;
+  width: 32px !important;
+  min-width: 32px !important;
+  flex: 0 0 32px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+.amzDashDatePicker .sapMInputBaseIcon,
+.amzDashDatePicker .sapMDPIcon,
+.amzDashDatePicker .sapUiIcon {
+  color: var(--rcn-primary, #0a6ed1) !important;
+  font-size: 15px !important;
+  line-height: 30px !important;
+  height: 30px !important;
+  width: 32px !important;
+  min-width: 32px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  background: transparent !important;
+  border: none !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  transition: color 0.15s ease, transform 0.1s ease !important;
+}
+
+.amzDashDatePicker .sapMInputBaseIcon::before,
+.amzDashDatePicker .sapMDPIcon::before,
+.amzDashDatePicker .sapUiIcon::before {
+  color: inherit !important;
+  font-size: 15px !important;
+  line-height: 1 !important;
+  display: inline-block !important;
+}
+
+.amzDashDatePicker:hover .sapMInputBaseIcon,
+.amzDashDatePicker:hover .sapMDPIcon,
+.amzDashDatePicker .sapMInputBaseIcon:hover,
+.amzDashDatePicker .sapMDPIcon:hover {
+  color: var(--rcn-primary-hover, #085caf) !important;
+  transform: scale(1.08);
 }
 
 .amzDashActions .sapMBtnInner {
