@@ -46,8 +46,8 @@ modules:
     type: approuter.nodejs
     path: app/dashboard
     parameters:
-      memory: 256M
-      disk-quota: 256M
+      memory: 512M
+      disk-quota: 1024M
       keep-existing-routes: true
     build-parameters:
       builder: npm

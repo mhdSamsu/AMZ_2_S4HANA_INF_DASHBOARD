@@ -80,7 +80,7 @@ describe('buildAmazonS4ExceptionRows', () => {
       ]
     );
 
-    assert.equal(rows.length, 3);
+    assert.equal(rows.length, 4);
     assert.equal(rows[0].category, 'MISSING_ORDER');
     assert.equal(rows[0].categoryLabel, 'Missing order');
     assert.equal(rows[0].documentId, 'X1Y2Z3');
@@ -90,9 +90,15 @@ describe('buildAmazonS4ExceptionRows', () => {
     assert.equal(rows[1].s4Amount, 40);
     assert.equal(rows[2].category, 'MISSING_REFUND');
     assert.equal(rows[2].documentId, 'amzn1.refund.abc123');
+    assert.equal(rows[3].category, 'MATCHED');
+    assert.equal(rows[3].categoryLabel, 'Matched');
+    assert.equal(rows[3].documentId, 'amzn1.refund.match');
+    assert.equal(rows[3].s4Document, '7000001');
+    assert.equal(rows[3].amazonAmount, -10);
+    assert.equal(rows[3].s4Amount, 10);
   });
 
-  it('omits matched amounts within 0.01', () => {
+  it('classifies matched amounts within 0.01 as MATCHED', () => {
     const rows = buildAmazonS4ExceptionRows(
       [shipmentTx({ totalAmount: { currencyCode: 'USD', currencyAmount: 40.004 } })],
       [
@@ -105,7 +111,12 @@ describe('buildAmazonS4ExceptionRows', () => {
       ],
       []
     );
-    assert.equal(rows.length, 0);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].category, 'MATCHED');
+    assert.equal(rows[0].categoryLabel, 'Matched');
+    assert.equal(rows[0].s4Document, '5000001');
+    assert.equal(rows[0].amazonAmount, 40);
+    assert.equal(rows[0].s4Amount, 40);
   });
 
   it('classifies blocked delivery and blocked billing', () => {
@@ -247,12 +258,30 @@ describe('aggregateAmountMismatchKpis', () => {
 });
 
 describe('aggregateExceptionKpis', () => {
-  it('aggregates all 8 slices across transactions and exception rows', () => {
+  it('aggregates all 10 slices across transactions and exception rows', () => {
     const transactions = [
       shipmentTx({ transactionStatus: 'RELEASED', totalAmount: { currencyAmount: 100 } }),
       shipmentTx({ transactionStatus: 'DEFERRED', totalAmount: { currencyAmount: 50 } }),
+      shipmentTx({
+        transactionId: 'ship-def-rel',
+        transactionStatus: 'DEFERRED_RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '999-0000000-1111111' },
+          { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'DEF_SHIP_1' }
+        ],
+        totalAmount: { currencyAmount: 75 }
+      }),
       refundTx({ transactionStatus: 'RELEASED', totalAmount: { currencyAmount: -30 } }),
-      refundTx({ transactionStatus: 'DEFERRED', totalAmount: { currencyAmount: -20 } })
+      refundTx({ transactionStatus: 'DEFERRED', totalAmount: { currencyAmount: -20 } }),
+      refundTx({
+        transactionId: 'ref-def-rel',
+        transactionStatus: 'DEFERRED_RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '999-0000000-2222222' },
+          { relatedIdentifierName: 'REFUND_ID', relatedIdentifierValue: 'amzn1.refund.defrel1' }
+        ],
+        totalAmount: { currencyAmount: -15 }
+      })
     ];
 
     const exceptionRows = [
@@ -260,6 +289,7 @@ describe('aggregateExceptionKpis', () => {
         category: 'AMOUNT_MISMATCH',
         transactionType: 'SHIPMENT',
         amazonAmount: 15,
+        s4Amount: 12,
         currency: 'USD'
       },
       {
@@ -272,6 +302,7 @@ describe('aggregateExceptionKpis', () => {
         category: 'AMOUNT_MISMATCH',
         transactionType: 'REFUND',
         amazonAmount: 10,
+        s4Amount: 8.5,
         currency: 'USD'
       },
       {
@@ -288,9 +319,14 @@ describe('aggregateExceptionKpis', () => {
     assert.equal(result.releasedShipment.totalAmount, 100);
     assert.equal(result.deferredShipment.count, 1);
     assert.equal(result.deferredShipment.totalAmount, 50);
+    assert.equal(result.deferredReleasedShipment.count, 1);
+    assert.equal(result.deferredReleasedShipment.totalAmount, 75);
 
     assert.equal(result.salesOrderAmountMismatch.count, 1);
     assert.equal(result.salesOrderAmountMismatch.totalAmount, 15);
+    assert.equal(result.salesOrderAmountMismatch.amazonAmount, 15);
+    assert.equal(result.salesOrderAmountMismatch.s4Amount, 12);
+    assert.equal(result.salesOrderAmountMismatch.difference, 3);
     assert.equal(result.missingSalesOrder.count, 1);
     assert.equal(result.missingSalesOrder.totalAmount, 45);
 
@@ -298,11 +334,95 @@ describe('aggregateExceptionKpis', () => {
     assert.equal(result.releasedRefund.totalAmount, 30);
     assert.equal(result.deferredRefund.count, 1);
     assert.equal(result.deferredRefund.totalAmount, 20);
+    assert.equal(result.deferredReleasedRefund.count, 1);
+    assert.equal(result.deferredReleasedRefund.totalAmount, 15);
 
     assert.equal(result.creditMemoAmountMismatch.count, 1);
     assert.equal(result.creditMemoAmountMismatch.totalAmount, 10);
+    assert.equal(result.creditMemoAmountMismatch.amazonAmount, 10);
+    assert.equal(result.creditMemoAmountMismatch.s4Amount, 8.5);
+    assert.equal(result.creditMemoAmountMismatch.difference, 1.5);
     assert.equal(result.missingCreditMemo.count, 1);
     assert.equal(result.missingCreditMemo.totalAmount, 25);
+  });
+
+  it('ignores DEFERRED_RELEASED transactions when matching RELEASED transaction exists in same calendar date', () => {
+    const transactions = [
+      shipmentTx({
+        transactionId: 'ship-rel',
+        transactionStatus: 'RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-2222222-3333333' },
+          { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'X1Y2Z3' }
+        ],
+        totalAmount: { currencyAmount: 100 }
+      }),
+      shipmentTx({
+        transactionId: 'ship-def-rel-dup',
+        transactionStatus: 'DEFERRED_RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-2222222-3333333' },
+          { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'X1Y2Z3' }
+        ],
+        totalAmount: { currencyAmount: 100 }
+      }),
+      shipmentTx({
+        transactionId: 'ship-def-rel-standalone',
+        transactionStatus: 'DEFERRED_RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '777-8888888-9999999' },
+          { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'OTHER_SHIP' }
+        ],
+        totalAmount: { currencyAmount: 45 }
+      }),
+      refundTx({
+        transactionId: 'ref-rel',
+        transactionStatus: 'RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-2222222-3333333' },
+          { relatedIdentifierName: 'REFUND_ID', relatedIdentifierValue: 'amzn1.refund.abc123' }
+        ],
+        totalAmount: { currencyAmount: -30 }
+      }),
+      refundTx({
+        transactionId: 'ref-def-rel-dup',
+        transactionStatus: 'DEFERRED_RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-2222222-3333333' },
+          { relatedIdentifierName: 'REFUND_ID', relatedIdentifierValue: 'amzn1.refund.abc123' }
+        ],
+        totalAmount: { currencyAmount: -30 }
+      }),
+      refundTx({
+        transactionId: 'ref-def-rel-standalone',
+        transactionStatus: 'DEFERRED_RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '777-8888888-9999999' },
+          { relatedIdentifierName: 'REFUND_ID', relatedIdentifierValue: 'amzn1.refund.other' }
+        ],
+        totalAmount: { currencyAmount: -20 }
+      })
+    ];
+
+    const kpis = aggregateExceptionKpis(transactions, []);
+    // Released shipments & refunds are counted
+    assert.equal(kpis.releasedShipment.count, 1);
+    assert.equal(kpis.releasedRefund.count, 1);
+    // Duplicate DEFERRED_RELEASED records are ignored; only standalone are counted
+    assert.equal(kpis.deferredReleasedShipment.count, 1);
+    assert.equal(kpis.deferredReleasedShipment.totalAmount, 45);
+    assert.equal(kpis.deferredReleasedRefund.count, 1);
+    assert.equal(kpis.deferredReleasedRefund.totalAmount, 20);
+
+    // buildAmazonS4ExceptionRows also ignores the already-released DEFERRED_RELEASED records
+    const rows = buildAmazonS4ExceptionRows(transactions, [], []);
+    const rowTxIds = rows.map((r) => r.transactionId);
+    assert.ok(rowTxIds.includes('ship-rel'));
+    assert.ok(rowTxIds.includes('ship-def-rel-standalone'));
+    assert.ok(!rowTxIds.includes('ship-def-rel-dup'));
+    assert.ok(rowTxIds.includes('ref-rel'));
+    assert.ok(rowTxIds.includes('ref-def-rel-standalone'));
+    assert.ok(!rowTxIds.includes('ref-def-rel-dup'));
   });
 });
 
@@ -444,14 +564,16 @@ describe('s4DocumentDate in exception rows', () => {
       '2026-09-16'
     );
 
-    assert.equal(rowsFiltered.length, 2);
-    assert.equal(rowsFiltered[0].category, 'AMOUNT_MISMATCH');
-    assert.equal(rowsFiltered[0].s4Document, '5000001');
-    assert.equal(rowsFiltered[0].s4DocumentDate, '2026-09-16');
+    assert.equal(rowsFiltered.length, 4);
+    const mismatches = rowsFiltered.filter((r) => r.category === 'AMOUNT_MISMATCH');
+    const matched = rowsFiltered.filter((r) => r.category === 'MATCHED');
+    assert.equal(mismatches.length, 2);
+    assert.equal(matched.length, 2);
+    assert.equal(mismatches[0].s4Document, '5000001');
+    assert.equal(mismatches[0].s4DocumentDate, '2026-09-16');
 
-    assert.equal(rowsFiltered[1].category, 'AMOUNT_MISMATCH');
-    assert.equal(rowsFiltered[1].s4Document, '7000001');
-    assert.equal(rowsFiltered[1].s4DocumentDate, '2026-09-16');
+    assert.equal(mismatches[1].s4Document, '7000001');
+    assert.equal(mismatches[1].s4DocumentDate, '2026-09-16');
 
     const rowsUnfiltered = buildAmazonS4ExceptionRows(
       transactions,
@@ -460,6 +582,7 @@ describe('s4DocumentDate in exception rows', () => {
       'America/Los_Angeles'
     );
     assert.equal(rowsUnfiltered.length, 4);
+    assert.equal(rowsUnfiltered.filter((r) => r.category === 'AMOUNT_MISMATCH').length, 4);
   });
 });
 

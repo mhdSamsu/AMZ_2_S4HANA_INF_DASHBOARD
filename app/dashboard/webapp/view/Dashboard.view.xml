@@ -15,6 +15,87 @@
     busy="{kpi>/busy}"
     busyIndicatorDelay="0">
 
+    <dependents>
+      <ResponsivePopover
+        id="shippingAddressPopover"
+        title="Shipping Address"
+        placement="Auto"
+        contentWidth="24rem">
+        <content>
+          <VBox class="sapUiSmallMargin amzAddressPopoverBox" busy="{addr>/loading}" busyIndicatorDelay="0">
+            <HBox justifyContent="SpaceBetween" alignItems="Center">
+              <Label text="Order ID:" design="Bold" />
+              <Text text="{addr>/orderId}" class="amzExceptionMono" />
+            </HBox>
+
+            <MessageStrip
+              text="{addr>/error}"
+              type="Error"
+              showIcon="true"
+              visible="{= !!${addr>/error} }"
+              class="sapUiTinyMarginTop" />
+
+            <VBox visible="{= !${addr>/loading} &amp;&amp; !${addr>/error} &amp;&amp; !!${addr>/address} }" class="sapUiSmallMarginTop">
+              <HBox alignItems="Center" class="sapUiTinyMarginBottom" visible="{= !!${addr>/address/shippingAddressStatus} }">
+                <Label text="Status: " design="Bold" class="sapUiTinyMarginEnd" />
+                <ObjectStatus
+                  text="{addr>/address/shippingAddressStatus}"
+                  state="{= ${addr>/address/shippingAddressStatus} === 'RESOLVED' ? 'Success' : (${addr>/address/shippingAddressStatus} === 'UNAVAILABLE' ? 'Warning' : 'Error') }" />
+              </HBox>
+
+              <Text
+                text="{addr>/address/name}"
+                class="amzAddressName"
+                visible="{= !!${addr>/address/name} }" />
+
+              <Text
+                text="{addr>/address/addressLine1}"
+                class="amzAddressLine"
+                visible="{= !!${addr>/address/addressLine1} }" />
+
+              <Text
+                text="{addr>/address/addressLine2}"
+                class="amzAddressLine"
+                visible="{= !!${addr>/address/addressLine2} }" />
+
+              <Text
+                text="{addr>/address/addressLine3}"
+                class="amzAddressLine"
+                visible="{= !!${addr>/address/addressLine3} }" />
+
+              <Text
+                text="{= (${addr>/address/city} ? ${addr>/address/city} : '') + (${addr>/address/stateOrRegion} ? (${addr>/address/city} ? ', ' : '') + ${addr>/address/stateOrRegion} : '') + (${addr>/address/postalCode} ? ' ' + ${addr>/address/postalCode} : '') }"
+                class="amzAddressLine"
+                visible="{= !!(${addr>/address/city} || ${addr>/address/stateOrRegion} || ${addr>/address/postalCode}) }" />
+
+              <Text
+                text="{addr>/address/countryCode}"
+                class="amzAddressLine"
+                visible="{= !!${addr>/address/countryCode} }" />
+
+              <HBox visible="{= !!${addr>/address/phone} }" alignItems="Center" class="sapUiTinyMarginTop">
+                <Label text="Phone: " design="Bold" class="sapUiTinyMarginEnd" />
+                <Text text="{addr>/address/phone}" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/addressType} }" alignItems="Center" class="sapUiTinyMarginTop">
+                <Label text="Type: " design="Bold" class="sapUiTinyMarginEnd" />
+                <ObjectStatus text="{addr>/address/addressType}" state="Information" />
+              </HBox>
+
+              <Text
+                text="{addr>/address/shippingAddressMessage}"
+                class="sapUiTinyMarginTop"
+                visible="{= !!${addr>/address/shippingAddressMessage} }" />
+            </VBox>
+          </VBox>
+        </content>
+        <endButton>
+          <Button text="Close" press=".onCloseShippingAddressPopover" />
+        </endButton>
+      </ResponsivePopover>
+    </dependents>
+
     <content>
       <VBox class="amzDashShell" height="100%" renderType="Bare">
 
@@ -42,11 +123,12 @@
                 class="amzDashDatePicker"
                 tooltip="Filter SalesOrderDate / CreditMemoRequestDate / Posting Date" />
               <Button
-                icon="sap-icon://refresh"
-                text="Refresh"
-                press=".onRefresh"
-                class="amzDashBtnRefresh"
-                tooltip="Reload all KPIs and exceptions" />
+                id="btnGo"
+                text="Go"
+                type="Emphasized"
+                press=".onGo"
+                class="amzDashBtnGo"
+                tooltip="Load all KPIs and exceptions" />
               <!-- Global Download MenuButton for KBIs + Exceptions -->
               <MenuButton
                 id="btnGlobalDownload"
@@ -85,6 +167,14 @@
           visible="{= !!${kpi>/error} }"
           class="amzDashError"
           showCloseButton="false" />
+
+        <MessageStrip
+          text="{kpi>/connectionError}"
+          type="Warning"
+          showIcon="true"
+          visible="{= !!${kpi>/connectionError} }"
+          class="amzDashError"
+          showCloseButton="true" />
 
         <!-- 4-Tab IconTabBar Container -->
         <IconTabBar
@@ -137,7 +227,7 @@
                       <Text text="Amazon Feed" class="amzSubsectionBadge amzSubsectionBadgeAmz" />
                     </HBox>
 
-                    <l:Grid defaultSpan="L6 M6 S12" hSpacing="0.25" vSpacing="0" class="amzDashGrid">
+                    <l:Grid defaultSpan="L4 M4 S12" hSpacing="0.25" vSpacing="0" class="amzDashGrid">
                       <!-- 1. Total Amount and Count Released Shipment -->
                       <f:Card class="amzKpiCard amzKpiCardPrimary">
                         <f:header>
@@ -191,6 +281,33 @@
                           </VBox>
                         </f:content>
                       </f:Card>
+
+                      <!-- 3. Total Amount and Count Deferred Released Shipment -->
+                      <f:Card class="amzKpiCard amzKpiCardDeferred">
+                        <f:header>
+                          <f:cards.Header
+                            title="Deferred Released Shipment"
+                            subtitle="Amazon Finances · DEFERRED_RELEASED"
+                            statusText="KPI 3" />
+                        </f:header>
+                        <f:content>
+                          <VBox class="amzKpiBody">
+                            <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                              <VBox>
+                                <Text text="{kpi>/deferredReleasedShipment/amountDisplay}" class="amzKpiAmount" />
+                                <Text text="Total deferred released amount" class="amzKpiAmountLabel" />
+                              </VBox>
+                              <HBox alignItems="End" class="amzKpiFooter">
+                                <VBox alignItems="End">
+                                  <Text text="{kpi>/deferredReleasedShipment/countDisplay}" class="amzKpiCount" textAlign="End" />
+                                  <Text text="Deferred released count" class="amzKpiCountLabel" textAlign="End" />
+                                </VBox>
+                                <core:Icon src="sap-icon://history" class="amzKpiGlyph amzKpiGlyphDeferred" />
+                              </HBox>
+                            </HBox>
+                          </VBox>
+                        </f:content>
+                      </f:Card>
                     </l:Grid>
                   </VBox>
 
@@ -206,13 +323,13 @@
                     </HBox>
 
                     <l:Grid defaultSpan="L4 M4 S12" hSpacing="0.25" vSpacing="0" class="amzDashGrid">
-                      <!-- 3. Total Amount and Count Sales order -->
+                      <!-- 4. Total Amount and Count Sales order -->
                       <f:Card class="amzKpiCard amzKpiCardPrimary">
                         <f:header>
                           <f:cards.Header
                             title="Total Sales Orders"
                             subtitle="All matching Amazon SO"
-                            statusText="KPI 3" />
+                            statusText="KPI 4" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
@@ -233,13 +350,13 @@
                         </f:content>
                       </f:Card>
 
-                      <!-- 4. Total Amount and Count Completed Sales order -->
+                      <!-- 5. Total Amount and Count Completed Sales order -->
                       <f:Card class="amzKpiCard amzKpiCardOpen">
                         <f:header>
                           <f:cards.Header
                             title="Completed Sales Orders"
                             subtitle="OverallSDProcessStatus = C"
-                            statusText="KPI 4" />
+                            statusText="KPI 5" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
@@ -260,13 +377,13 @@
                         </f:content>
                       </f:Card>
 
-                      <!-- 5. Total Amount and Count Open Sales order -->
+                      <!-- 6. Total Amount and Count Open Sales order -->
                       <f:Card class="amzKpiCard amzKpiCardOpen">
                         <f:header>
                           <f:cards.Header
                             title="Open Sales Orders"
                             subtitle="OverallSDProcessStatus = A"
-                            statusText="KPI 5" />
+                            statusText="KPI 6" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
@@ -302,22 +419,23 @@
 
                     <l:Grid defaultSpan="L4 M4 S12" hSpacing="0.25" vSpacing="0" class="amzDashGrid">
 
-                      <!-- 6. Total Amount and Count Blocked Sales order -->
+                      <!-- 7. Total Amount and Count Blocked Sales order -->
                       <f:Card class="amzKpiCard amzKpiCardWarn amzKpiCardClickable">
                         <f:header>
                           <f:cards.Header
                             title="Delivery Blocked (62)"
                             subtitle="DeliveryBlockReason = 62"
-                            statusText="KPI 6"
+                            statusText="KPI 7"
                             interactive="true"
                             press=".onNavDeliveryBlocked"
-                            tooltip="Click to view delivery blocked orders in Exception Report" />
+                            tooltip="Click to view delivery blocked orders in Report" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
                             <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
                               <VBox>
-                                <Text text="{kpi>/deliveryBlocked/amountDisplay}" class="amzKpiAmount" />
+                                <Text text="{kpi>/deliveryBlocked/amountDisplay}" class="amzKpiAmount amzKpiAmountZero" visible="{kpi>/deliveryBlocked/isZero}" />
+                                <Text text="{kpi>/deliveryBlocked/amountDisplay}" class="amzKpiAmount amzKpiAmountNonZero" visible="{kpi>/deliveryBlocked/isNonZero}" />
                                 <Text text="Blocked net amount" class="amzKpiAmountLabel" />
                               </VBox>
                               <HBox alignItems="End" class="amzKpiFooter">
@@ -329,30 +447,41 @@
                               </HBox>
                             </HBox>
                             <HBox class="amzKpiCardNavRow" justifyContent="End" alignItems="Center">
-                              <Link text="View in Exception Report →" press=".onNavDeliveryBlocked" class="amzKpiCardLink" />
+                              <Link text="View in Report →" press=".onNavDeliveryBlocked" class="amzKpiCardLink" />
                             </HBox>
                           </VBox>
                         </f:content>
                       </f:Card>
 
-                      <!-- 7. Total Amount and Count Amount Mismatch Sales order -->
+                      <!-- 8. Total Amount and Count Amount Mismatch Sales order -->
                       <f:Card class="amzKpiCard amzKpiCardMismatch amzKpiCardClickable">
                         <f:header>
                           <f:cards.Header
                             title="Amount Mismatch"
                             subtitle="Amazon vs S/4 sales order"
-                            statusText="KPI 7"
+                            statusText="KPI 8"
                             interactive="true"
                             press=".onNavSalesOrderAmountMismatch"
-                            tooltip="Click to view amount mismatches in Exception Report" />
+                            tooltip="Click to view amount mismatches in Report" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
-                            <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
-                              <VBox>
-                                <Text text="{kpi>/salesOrderAmountMismatch/amountDisplay}" class="amzKpiAmount" />
-                                <Text text="Amazon amount" class="amzKpiAmountLabel" />
-                              </VBox>
+                            <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="Center" width="100%">
+                              <HBox class="amzKpiTripleMetrics" wrap="Wrap" alignItems="Center">
+                                <VBox class="amzKpiMetricSubCol">
+                                  <Text text="{kpi>/salesOrderAmountMismatch/amazonAmountDisplay}" class="amzKpiAmountSub" />
+                                  <Text text="Amazon Amount" class="amzKpiAmountLabel" />
+                                </VBox>
+                                <VBox class="amzKpiMetricSubCol">
+                                  <Text text="{kpi>/salesOrderAmountMismatch/s4AmountDisplay}" class="amzKpiAmountSub" />
+                                  <Text text="SAP Amount" class="amzKpiAmountLabel" />
+                                </VBox>
+                                <VBox class="amzKpiMetricSubCol">
+                                  <Text text="{kpi>/salesOrderAmountMismatch/differenceDisplay}" class="amzKpiAmountSub amzKpiDiffAmountZero" visible="{kpi>/salesOrderAmountMismatch/isDiffZero}" />
+                                  <Text text="{kpi>/salesOrderAmountMismatch/differenceDisplay}" class="amzKpiAmountSub amzKpiDiffAmountNonZero" visible="{kpi>/salesOrderAmountMismatch/isDiffNonZero}" />
+                                  <Text text="Difference" class="amzKpiAmountLabel" />
+                                </VBox>
+                              </HBox>
                               <HBox alignItems="End" class="amzKpiFooter">
                                 <VBox alignItems="End">
                                   <Text text="{kpi>/salesOrderAmountMismatch/countDisplay}" class="amzKpiCount" textAlign="End" />
@@ -362,28 +491,29 @@
                               </HBox>
                             </HBox>
                             <HBox class="amzKpiCardNavRow" justifyContent="End" alignItems="Center">
-                              <Link text="View in Exception Report →" press=".onNavSalesOrderAmountMismatch" class="amzKpiCardLink" />
+                              <Link text="View in Report →" press=".onNavSalesOrderAmountMismatch" class="amzKpiCardLink" />
                             </HBox>
                           </VBox>
                         </f:content>
                       </f:Card>
 
-                      <!-- 8. Total Amount and Count Missing Sales order -->
+                      <!-- 9. Total Amount and Count Missing Sales order -->
                       <f:Card class="amzKpiCard amzKpiCardWarn amzKpiCardClickable">
                         <f:header>
                           <f:cards.Header
                             title="Missing Sales Orders"
                             subtitle="Shipment missing in S/4"
-                            statusText="KPI 8"
+                            statusText="KPI 9"
                             interactive="true"
                             press=".onNavMissingSalesOrders"
-                            tooltip="Click to view missing sales orders in Exception Report" />
+                            tooltip="Click to view missing sales orders in Report" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
                             <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
                               <VBox>
-                                <Text text="{kpi>/missingSalesOrder/amountDisplay}" class="amzKpiAmount" />
+                                <Text text="{kpi>/missingSalesOrder/amountDisplay}" class="amzKpiAmount amzKpiAmountZero" visible="{kpi>/missingSalesOrder/isZero}" />
+                                <Text text="{kpi>/missingSalesOrder/amountDisplay}" class="amzKpiAmount amzKpiAmountNonZero" visible="{kpi>/missingSalesOrder/isNonZero}" />
                                 <Text text="Amazon amount" class="amzKpiAmountLabel" />
                               </VBox>
                               <HBox alignItems="End" class="amzKpiFooter">
@@ -395,7 +525,7 @@
                               </HBox>
                             </HBox>
                             <HBox class="amzKpiCardNavRow" justifyContent="End" alignItems="Center">
-                              <Link text="View in Exception Report →" press=".onNavMissingSalesOrders" class="amzKpiCardLink" />
+                              <Link text="View in Report →" press=".onNavMissingSalesOrders" class="amzKpiCardLink" />
                             </HBox>
                           </VBox>
                         </f:content>
@@ -444,7 +574,7 @@
                       <Text text="Amazon Feed" class="amzSubsectionBadge amzSubsectionBadgeAmz" />
                     </HBox>
 
-                    <l:Grid defaultSpan="L6 M6 S12" hSpacing="0.25" vSpacing="0" class="amzDashGrid">
+                    <l:Grid defaultSpan="L4 M4 S12" hSpacing="0.25" vSpacing="0" class="amzDashGrid">
                       <!-- 1. Total Amount and Count Released Refund -->
                       <f:Card class="amzKpiCard amzKpiCardPrimary">
                         <f:header>
@@ -498,6 +628,33 @@
                           </VBox>
                         </f:content>
                       </f:Card>
+
+                      <!-- 3. Total Amount and Count Deferred Released Refund -->
+                      <f:Card class="amzKpiCard amzKpiCardDeferred">
+                        <f:header>
+                          <f:cards.Header
+                            title="Deferred Released Refund"
+                            subtitle="Amazon Finances · DEFERRED_RELEASED"
+                            statusText="KPI 3" />
+                        </f:header>
+                        <f:content>
+                          <VBox class="amzKpiBody">
+                            <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                              <VBox>
+                                <Text text="{kpi>/deferredReleasedRefund/amountDisplay}" class="amzKpiAmount" />
+                                <Text text="Total deferred released amount" class="amzKpiAmountLabel" />
+                              </VBox>
+                              <HBox alignItems="End" class="amzKpiFooter">
+                                <VBox alignItems="End">
+                                  <Text text="{kpi>/deferredReleasedRefund/countDisplay}" class="amzKpiCount" textAlign="End" />
+                                  <Text text="Deferred released count" class="amzKpiCountLabel" textAlign="End" />
+                                </VBox>
+                                <core:Icon src="sap-icon://history" class="amzKpiGlyph amzKpiGlyphDeferred" />
+                              </HBox>
+                            </HBox>
+                          </VBox>
+                        </f:content>
+                      </f:Card>
                     </l:Grid>
                   </VBox>
 
@@ -513,13 +670,13 @@
                     </HBox>
 
                     <l:Grid defaultSpan="L4 M4 S12" hSpacing="0.25" vSpacing="0" class="amzDashGrid">
-                      <!-- 3. Total Amount and Count Credit Memo Request -->
+                      <!-- 4. Total Amount and Count Credit Memo Request -->
                       <f:Card class="amzKpiCard amzKpiCardPrimary">
                         <f:header>
                           <f:cards.Header
                             title="Total Credit Memos"
                             subtitle="Amazon ZCR · all matching"
-                            statusText="KPI 3" />
+                            statusText="KPI 4" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
@@ -540,13 +697,13 @@
                         </f:content>
                       </f:Card>
 
-                      <!-- 4. Total Amount and Count Completed Credit Memo Request -->
+                      <!-- 5. Total Amount and Count Completed Credit Memo Request -->
                       <f:Card class="amzKpiCard amzKpiCardOpen">
                         <f:header>
                           <f:cards.Header
                             title="Completed Credit Memos"
                             subtitle="OverallSDProcessStatus = C"
-                            statusText="KPI 4" />
+                            statusText="KPI 5" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
@@ -567,13 +724,13 @@
                         </f:content>
                       </f:Card>
 
-                      <!-- 5. Total Amount and Count Open Credit Memo Request -->
+                      <!-- 6. Total Amount and Count Open Credit Memo Request -->
                       <f:Card class="amzKpiCard amzKpiCardOpen">
                         <f:header>
                           <f:cards.Header
                             title="Open Credit Memos"
                             subtitle="OverallSDProcessStatus = A"
-                            statusText="KPI 5" />
+                            statusText="KPI 6" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
@@ -609,22 +766,23 @@
 
                     <l:Grid defaultSpan="L4 M4 S12" hSpacing="0.25" vSpacing="0" class="amzDashGrid">
 
-                      <!-- 6. Total Amount and Count Blocked Credit Memo Request -->
+                      <!-- 7. Total Amount and Count Blocked Credit Memo Request -->
                       <f:Card class="amzKpiCard amzKpiCardWarn amzKpiCardClickable">
                         <f:header>
                           <f:cards.Header
                             title="Billing Blocked (02)"
                             subtitle="HeaderBillingBlockReason = 02"
-                            statusText="KPI 6"
+                            statusText="KPI 7"
                             interactive="true"
                             press=".onNavBillingBlocked"
-                            tooltip="Click to view billing blocked credit memos in Exception Report" />
+                            tooltip="Click to view billing blocked credit memos in Report" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
                             <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
                               <VBox>
-                                <Text text="{kpi>/billingBlocked/amountDisplay}" class="amzKpiAmount" />
+                                <Text text="{kpi>/billingBlocked/amountDisplay}" class="amzKpiAmount amzKpiAmountZero" visible="{kpi>/billingBlocked/isZero}" />
+                                <Text text="{kpi>/billingBlocked/amountDisplay}" class="amzKpiAmount amzKpiAmountNonZero" visible="{kpi>/billingBlocked/isNonZero}" />
                                 <Text text="Blocked net amount" class="amzKpiAmountLabel" />
                               </VBox>
                               <HBox alignItems="End" class="amzKpiFooter">
@@ -636,30 +794,41 @@
                               </HBox>
                             </HBox>
                             <HBox class="amzKpiCardNavRow" justifyContent="End" alignItems="Center">
-                              <Link text="View in Exception Report →" press=".onNavBillingBlocked" class="amzKpiCardLink" />
+                              <Link text="View in Report →" press=".onNavBillingBlocked" class="amzKpiCardLink" />
                             </HBox>
                           </VBox>
                         </f:content>
                       </f:Card>
 
-                      <!-- 7. Total Amount and Count Amount Mismatch Credit Memo Request -->
+                      <!-- 8. Total Amount and Count Amount Mismatch Credit Memo Request -->
                       <f:Card class="amzKpiCard amzKpiCardMismatch amzKpiCardClickable">
                         <f:header>
                           <f:cards.Header
                             title="Amount Mismatch"
                             subtitle="Amazon vs S/4 credit memo"
-                            statusText="KPI 7"
+                            statusText="KPI 8"
                             interactive="true"
                             press=".onNavCreditMemoAmountMismatch"
-                            tooltip="Click to view amount mismatches in Exception Report" />
+                            tooltip="Click to view amount mismatches in Report" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
-                            <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
-                              <VBox>
-                                <Text text="{kpi>/creditMemoAmountMismatch/amountDisplay}" class="amzKpiAmount" />
-                                <Text text="Amazon amount" class="amzKpiAmountLabel" />
-                              </VBox>
+                            <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="Center" width="100%">
+                              <HBox class="amzKpiTripleMetrics" wrap="Wrap" alignItems="Center">
+                                <VBox class="amzKpiMetricSubCol">
+                                  <Text text="{kpi>/creditMemoAmountMismatch/amazonAmountDisplay}" class="amzKpiAmountSub" />
+                                  <Text text="Amazon Amount" class="amzKpiAmountLabel" />
+                                </VBox>
+                                <VBox class="amzKpiMetricSubCol">
+                                  <Text text="{kpi>/creditMemoAmountMismatch/s4AmountDisplay}" class="amzKpiAmountSub" />
+                                  <Text text="SAP Amount" class="amzKpiAmountLabel" />
+                                </VBox>
+                                <VBox class="amzKpiMetricSubCol">
+                                  <Text text="{kpi>/creditMemoAmountMismatch/differenceDisplay}" class="amzKpiAmountSub amzKpiDiffAmountZero" visible="{kpi>/creditMemoAmountMismatch/isDiffZero}" />
+                                  <Text text="{kpi>/creditMemoAmountMismatch/differenceDisplay}" class="amzKpiAmountSub amzKpiDiffAmountNonZero" visible="{kpi>/creditMemoAmountMismatch/isDiffNonZero}" />
+                                  <Text text="Difference" class="amzKpiAmountLabel" />
+                                </VBox>
+                              </HBox>
                               <HBox alignItems="End" class="amzKpiFooter">
                                 <VBox alignItems="End">
                                   <Text text="{kpi>/creditMemoAmountMismatch/countDisplay}" class="amzKpiCount" textAlign="End" />
@@ -669,28 +838,29 @@
                               </HBox>
                             </HBox>
                             <HBox class="amzKpiCardNavRow" justifyContent="End" alignItems="Center">
-                              <Link text="View in Exception Report →" press=".onNavCreditMemoAmountMismatch" class="amzKpiCardLink" />
+                              <Link text="View in Report →" press=".onNavCreditMemoAmountMismatch" class="amzKpiCardLink" />
                             </HBox>
                           </VBox>
                         </f:content>
                       </f:Card>
 
-                      <!-- 8. Total Amount and Count Missing Credit Memo Request -->
+                      <!-- 9. Total Amount and Count Missing Credit Memo Request -->
                       <f:Card class="amzKpiCard amzKpiCardWarn amzKpiCardClickable">
                         <f:header>
                           <f:cards.Header
                             title="Missing Credit Memos"
                             subtitle="Refund missing in S/4"
-                            statusText="KPI 8"
+                            statusText="KPI 9"
                             interactive="true"
                             press=".onNavMissingCreditMemos"
-                            tooltip="Click to view missing credit memos in Exception Report" />
+                            tooltip="Click to view missing credit memos in Report" />
                         </f:header>
                         <f:content>
                           <VBox class="amzKpiBody">
                             <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
                               <VBox>
-                                <Text text="{kpi>/missingCreditMemo/amountDisplay}" class="amzKpiAmount" />
+                                <Text text="{kpi>/missingCreditMemo/amountDisplay}" class="amzKpiAmount amzKpiAmountZero" visible="{kpi>/missingCreditMemo/isZero}" />
+                                <Text text="{kpi>/missingCreditMemo/amountDisplay}" class="amzKpiAmount amzKpiAmountNonZero" visible="{kpi>/missingCreditMemo/isNonZero}" />
                                 <Text text="Amazon amount" class="amzKpiAmountLabel" />
                               </VBox>
                               <HBox alignItems="End" class="amzKpiFooter">
@@ -702,7 +872,7 @@
                               </HBox>
                             </HBox>
                             <HBox class="amzKpiCardNavRow" justifyContent="End" alignItems="Center">
-                              <Link text="View in Exception Report →" press=".onNavMissingCreditMemos" class="amzKpiCardLink" />
+                              <Link text="View in Report →" press=".onNavMissingCreditMemos" class="amzKpiCardLink" />
                             </HBox>
                           </VBox>
                         </f:content>
@@ -720,7 +890,7 @@
             <IconTabFilter
               key="paymentDg"
               icon="sap-icon://payment-approval"
-              text="Payment DG KBIs">
+              text="Payment KBIs">
 
               <VBox class="amzTabContent" renderType="Bare">
                 <VBox class="amzPanel amzPanelFull amzPanelDg" renderType="Bare">
@@ -740,107 +910,195 @@
                       tooltip="{kpi>/dgFilterDescription}" />
                   </HBox>
 
-                  <l:Grid defaultSpan="L4 M4 S12" hSpacing="0.25" vSpacing="0" class="amzDashGrid">
+                  <!-- 1. Subsection: Amazon -->
+                  <VBox class="amzSubsection" renderType="Bare">
+                    <HBox class="amzSubsectionHeader" alignItems="Center" justifyContent="SpaceBetween" wrap="NoWrap">
+                      <HBox alignItems="Center" class="amzSubsectionTitleBox">
+                        <core:Icon src="sap-icon://retail-store" class="amzSubsectionIcon amzSubsectionIconAmz" />
+                        <Title text="Amazon" level="H3" class="amzSubsectionTitle" />
+                        <Text text="Settlement feed · Released shipment and refund totals" class="amzSubsectionSubtext" />
+                      </HBox>
+                      <Text text="Amazon Feed" class="amzSubsectionBadge amzSubsectionBadgeAmz" />
+                    </HBox>
 
-                    <!-- 1. Total Amount and Count -->
-                    <f:Card class="amzKpiCard amzKpiCardPrimary">
-                      <f:header>
-                        <f:cards.Header
-                          title="Total Payment Documents"
-                          subtitle="DG · PostingKey 11/01 · Ledger 0L"
-                          statusText="KPI 1" />
-                      </f:header>
-                      <f:content>
-                        <VBox class="amzKpiBody">
-                          <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
-                            <VBox>
-                              <Text text="{kpi>/allDgDocuments/amountDisplay}" class="amzKpiAmount" />
-                              <Text text="Total amount" class="amzKpiAmountLabel" />
-                            </VBox>
-                            <HBox alignItems="End" class="amzKpiFooter">
-                              <VBox alignItems="End">
-                                <Text text="{kpi>/allDgDocuments/countDisplay}" class="amzKpiCount" textAlign="End" />
-                                <Text text="Document count" class="amzKpiCountLabel" textAlign="End" />
+                    <l:Grid defaultSpan="L6 M6 S12" hSpacing="0.25" vSpacing="0" class="amzDashGrid">
+                      <!-- 1. Total Amount and Count Released Shipment -->
+                      <f:Card class="amzKpiCard amzKpiCardPrimary">
+                        <f:header>
+                          <f:cards.Header
+                            title="Released Shipment"
+                            subtitle="Amazon Finances · RELEASED"
+                            statusText="KPI 1" />
+                        </f:header>
+                        <f:content>
+                          <VBox class="amzKpiBody">
+                            <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                              <VBox>
+                                <Text text="{kpi>/releasedShipment/amountDisplay}" class="amzKpiAmount" />
+                                <Text text="Total released amount" class="amzKpiAmountLabel" />
                               </VBox>
-                              <core:Icon src="sap-icon://payment-approval" class="amzKpiGlyph amzKpiGlyphPrimary" />
+                              <HBox alignItems="End" class="amzKpiFooter">
+                                <VBox alignItems="End">
+                                  <Text text="{kpi>/releasedShipment/countDisplay}" class="amzKpiCount" textAlign="End" />
+                                  <Text text="Shipment count" class="amzKpiCountLabel" textAlign="End" />
+                                </VBox>
+                                <core:Icon src="sap-icon://flight" class="amzKpiGlyph amzKpiGlyphPrimary" />
+                              </HBox>
                             </HBox>
-                          </HBox>
-                        </VBox>
-                      </f:content>
-                    </f:Card>
+                          </VBox>
+                        </f:content>
+                      </f:Card>
 
-                    <!-- 2. Total Amount and Count Cleared -->
-                    <f:Card class="amzKpiCard amzKpiCardWarn">
-                      <f:header>
-                        <f:cards.Header
-                          title="Cleared Documents"
-                          subtitle="Has clearing date / document / year"
-                          statusText="KPI 2" />
-                      </f:header>
-                      <f:content>
-                        <VBox class="amzKpiBody">
-                          <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
-                            <VBox>
-                              <Text text="{kpi>/clearedDgDocuments/amountDisplay}" class="amzKpiAmount" />
-                              <Text text="Cleared amount" class="amzKpiAmountLabel" />
-                            </VBox>
-                            <HBox alignItems="End" class="amzKpiFooter">
-                              <VBox alignItems="End">
-                                <Text text="{kpi>/clearedDgDocuments/countDisplay}" class="amzKpiCount" textAlign="End" />
-                                <Text text="Cleared count" class="amzKpiCountLabel" textAlign="End" />
+                      <!-- 2. Total Amount and Count Released Refund -->
+                      <f:Card class="amzKpiCard amzKpiCardPrimary">
+                        <f:header>
+                          <f:cards.Header
+                            title="Released Refund"
+                            subtitle="Amazon Finances · RELEASED"
+                            statusText="KPI 2" />
+                        </f:header>
+                        <f:content>
+                          <VBox class="amzKpiBody">
+                            <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                              <VBox>
+                                <Text text="{kpi>/releasedRefund/amountDisplay}" class="amzKpiAmount" />
+                                <Text text="Total released amount" class="amzKpiAmountLabel" />
                               </VBox>
-                              <core:Icon src="sap-icon://accept" class="amzKpiGlyph amzKpiGlyphWarn" />
+                              <HBox alignItems="End" class="amzKpiFooter">
+                                <VBox alignItems="End">
+                                  <Text text="{kpi>/releasedRefund/countDisplay}" class="amzKpiCount" textAlign="End" />
+                                  <Text text="Refund count" class="amzKpiCountLabel" textAlign="End" />
+                                </VBox>
+                                <core:Icon src="sap-icon://undo" class="amzKpiGlyph amzKpiGlyphPrimary" />
+                              </HBox>
                             </HBox>
-                          </HBox>
-                        </VBox>
-                      </f:content>
-                    </f:Card>
+                          </VBox>
+                        </f:content>
+                      </f:Card>
+                    </l:Grid>
+                  </VBox>
 
-                    <!-- 3. Total Amount and Count Open -->
-                    <f:Card class="amzKpiCard amzKpiCardOpen">
-                      <f:header>
-                        <f:cards.Header
-                          title="Open Documents"
-                          subtitle="Clearing fields empty / fiscal year 0"
-                          statusText="KPI 3" />
-                      </f:header>
-                      <f:content>
-                        <VBox class="amzKpiBody">
-                          <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
-                            <VBox>
-                              <Text text="{kpi>/openDgDocuments/amountDisplay}" class="amzKpiAmount" />
-                              <Text text="Open amount" class="amzKpiAmountLabel" />
-                            </VBox>
-                            <HBox alignItems="End" class="amzKpiFooter">
-                              <VBox alignItems="End">
-                                <Text text="{kpi>/openDgDocuments/countDisplay}" class="amzKpiCount" textAlign="End" />
-                                <Text text="Open count" class="amzKpiCountLabel" textAlign="End" />
+                  <!-- 2. Subsection: SAP -->
+                  <VBox class="amzSubsection" renderType="Bare">
+                    <HBox class="amzSubsectionHeader" alignItems="Center" justifyContent="SpaceBetween" wrap="NoWrap">
+                      <HBox alignItems="Center" class="amzSubsectionTitleBox">
+                        <core:Icon src="sap-icon://payment-approval" class="amzSubsectionIcon amzSubsectionIconSap" />
+                        <Title text="SAP" level="H3" class="amzSubsectionTitle" />
+                        <Text text="S/4HANA payment documents (DG) clearing status" class="amzSubsectionSubtext" />
+                      </HBox>
+                      <Text text="S/4HANA" class="amzSubsectionBadge amzSubsectionBadgeSap" />
+                    </HBox>
+
+                    <l:Grid defaultSpan="L4 M4 S12" hSpacing="0.25" vSpacing="0" class="amzDashGrid">
+
+                      <!-- 3. Total Amount and Count -->
+                      <f:Card class="amzKpiCard amzKpiCardPrimary">
+                        <f:header>
+                          <f:cards.Header
+                            title="Total Payment Documents"
+                            subtitle="DG · PostingKey 11/01 · Ledger 0L"
+                            statusText="KPI 3" />
+                        </f:header>
+                        <f:content>
+                          <VBox class="amzKpiBody">
+                            <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                              <VBox>
+                                <Text text="{kpi>/allDgDocuments/amountDisplay}" class="amzKpiAmount" />
+                                <Text text="Total amount" class="amzKpiAmountLabel" />
                               </VBox>
-                              <core:Icon src="sap-icon://pending" class="amzKpiGlyph amzKpiGlyphOpen" />
+                              <HBox alignItems="End" class="amzKpiFooter">
+                                <VBox alignItems="End">
+                                  <Text text="{kpi>/allDgDocuments/countDisplay}" class="amzKpiCount" textAlign="End" />
+                                  <Text text="Document count" class="amzKpiCountLabel" textAlign="End" />
+                                </VBox>
+                                <core:Icon src="sap-icon://payment-approval" class="amzKpiGlyph amzKpiGlyphPrimary" />
+                              </HBox>
                             </HBox>
-                          </HBox>
-                        </VBox>
-                      </f:content>
-                    </f:Card>
+                          </VBox>
+                        </f:content>
+                      </f:Card>
 
-                  </l:Grid>
+                      <!-- 4. Total Amount and Count Cleared -->
+                      <f:Card class="amzKpiCard amzKpiCardWarn">
+                        <f:header>
+                          <f:cards.Header
+                            title="Cleared Documents"
+                            subtitle="Has clearing date / document / year"
+                            statusText="KPI 4" />
+                        </f:header>
+                        <f:content>
+                          <VBox class="amzKpiBody">
+                            <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                              <VBox>
+                                <Text text="{kpi>/clearedDgDocuments/amountDisplay}" class="amzKpiAmount" />
+                                <Text text="Cleared amount" class="amzKpiAmountLabel" />
+                              </VBox>
+                              <HBox alignItems="End" class="amzKpiFooter">
+                                <VBox alignItems="End">
+                                  <Text text="{kpi>/clearedDgDocuments/countDisplay}" class="amzKpiCount" textAlign="End" />
+                                  <Text text="Cleared count" class="amzKpiCountLabel" textAlign="End" />
+                                </VBox>
+                                <core:Icon src="sap-icon://accept" class="amzKpiGlyph amzKpiGlyphWarn" />
+                              </HBox>
+                            </HBox>
+                          </VBox>
+                        </f:content>
+                      </f:Card>
+
+                      <!-- 5. Total Amount and Count Open -->
+                      <f:Card class="amzKpiCard amzKpiCardOpen">
+                        <f:header>
+                          <f:cards.Header
+                            title="Open Documents"
+                            subtitle="Clearing fields empty / fiscal year 0"
+                            statusText="KPI 5" />
+                        </f:header>
+                        <f:content>
+                          <VBox class="amzKpiBody">
+                            <HBox class="amzKpiMetrics" justifyContent="SpaceBetween" alignItems="End" width="100%">
+                              <VBox>
+                                <Text text="{kpi>/openDgDocuments/amountDisplay}" class="amzKpiAmount" />
+                                <Text text="Open amount" class="amzKpiAmountLabel" />
+                              </VBox>
+                              <HBox alignItems="End" class="amzKpiFooter">
+                                <VBox alignItems="End">
+                                  <Text text="{kpi>/openDgDocuments/countDisplay}" class="amzKpiCount" textAlign="End" />
+                                  <Text text="Open count" class="amzKpiCountLabel" textAlign="End" />
+                                </VBox>
+                                <core:Icon src="sap-icon://pending" class="amzKpiGlyph amzKpiGlyphOpen" />
+                              </HBox>
+                            </HBox>
+                          </VBox>
+                        </f:content>
+                      </f:Card>
+
+                    </l:Grid>
+                  </VBox>
                 </VBox>
               </VBox>
 
             </IconTabFilter>
 
             <!-- ========================================== -->
-            <!-- TAB 4: Exception Report                    -->
+            <!-- TAB 4: Report                              -->
             <!-- ========================================== -->
             <IconTabFilter
               key="exceptions"
-              icon="sap-icon://alert"
-              text="Exception Report">
+              icon="sap-icon://table-view"
+              text="Report">
 
               <VBox class="amzTabContent amzExceptionTabContent" renderType="Bare">
 
                 <!-- Summary KPI Chips (Compact 58px strip, Click to toggle filter) -->
                 <HBox class="amzExceptionSummary" wrap="NoWrap" alignItems="Stretch" renderType="Bare">
+                  <VBox class="{= ${exceptions>/isMatchedActive} ? 'amzExceptionChip amzExceptionChipMatched amzExceptionChipClickable amzKpiTileSelected' : 'amzExceptionChip amzExceptionChipMatched amzExceptionChipClickable' }" renderType="Bare">
+                    <HBox justifyContent="SpaceBetween" alignItems="Center" class="amzKpiTileTop">
+                      <Text text="Matched" class="amzExceptionChipLabel" />
+                      <Text text="ACTIVE" class="amzKpiTileActiveTag" visible="{exceptions>/isMatchedActive}" />
+                      <Link text="Filter" press=".onFilterMatched" class="amzChipFilterLink" visible="{= !${exceptions>/isMatchedActive} }" />
+                    </HBox>
+                    <Title text="{exceptions>/matchedDisplay}" level="H3" class="amzExceptionChipValue" />
+                  </VBox>
                   <VBox class="{= ${exceptions>/isMismatchActive} ? 'amzExceptionChip amzExceptionChipMismatch amzExceptionChipClickable amzKpiTileSelected' : 'amzExceptionChip amzExceptionChipMismatch amzExceptionChipClickable' }" renderType="Bare">
                     <HBox justifyContent="SpaceBetween" alignItems="Center" class="amzKpiTileTop">
                       <Text text="Amount Mismatch" class="amzExceptionChipLabel" />
@@ -889,20 +1147,30 @@
                   <HBox class="amzUnifiedToolbar" justifyContent="SpaceBetween" alignItems="Center" wrap="NoWrap">
                     <!-- Left: Title, Record Count, and Reconciliation Subtotals -->
                     <HBox alignItems="Center" class="amzToolbarLeftGroup">
-                      <Title text="Exception List" level="H2" class="amzSectionTitle" />
+                      <Title text="Transactions &amp; Exceptions" level="H2" class="amzSectionTitle" />
                       <Text text="{exceptions>/visibleCountDisplay}" class="amzRecordCountBadge" />
                       <HBox alignItems="Center" class="amzReconciliationStrip">
                         <Text text="{exceptions>/subtotalAmazonBadge}" class="amzReconcilBadge amzReconcilAmz" />
                         <Text text="{exceptions>/subtotalSapBadge}" class="amzReconcilBadge amzReconcilSap" />
-                        <Text text="{exceptions>/subtotalDiffBadge}" class="amzReconcilBadge amzReconcilDiff" />
+                        <Text
+                          id="dashboardVarianceBadgeZero"
+                          text="{exceptions>/subtotalDiffBadge}"
+                          class="amzReconcilBadge amzReconcilDiffZero"
+                          visible="{exceptions>/isVarianceZero}" />
+                        <Text
+                          id="dashboardVarianceBadgeNonZero"
+                          text="{exceptions>/subtotalDiffBadge}"
+                          class="amzReconcilBadge amzReconcilDiffNonZero"
+                          visible="{exceptions>/isVarianceNonZero}" />
                       </HBox>
                     </HBox>
 
-                    <!-- Right: Search, Category Quick Filter, Column Filters Toggle, Reset, Export -->
+                    <!-- Right: Search, Category Quick Filter, Reset, Export -->
                     <HBox alignItems="Center" class="amzToolbarRightGroup">
                       <SearchField
-                        width="13rem"
-                        placeholder="Search order or document..."
+                        id="dashboardGlobalSearch"
+                        width="16rem"
+                        placeholder="Search all columns..."
                         value="{exceptions>/searchQuery}"
                         search=".onSearchExceptions"
                         liveChange=".onSearchExceptions"
@@ -910,23 +1178,18 @@
                       <Select
                         selectedKey="{exceptions>/colFilter_category}"
                         change=".onCategoryFilterChange"
-                        width="9rem"
+                        width="9.5rem"
                         class="amzCategorySelect"
                         tooltip="Filter by category">
-                        <core:Item key="ALL" text="All Categories" />
+                        <core:Item key="ALL" text="All Transactions" />
+                        <core:Item key="EXCEPTIONS_ONLY" text="Exceptions Only" />
+                        <core:Item key="MATCHED" text="Matched" />
                         <core:Item key="AMOUNT_MISMATCH" text="Amount Mismatch" />
                         <core:Item key="MISSING_ORDER" text="Missing Order" />
                         <core:Item key="MISSING_REFUND" text="Missing Refund" />
                         <core:Item key="BLOCKED_ORDER" text="Blocked Order (62)" />
                         <core:Item key="BLOCKED_REFUND" text="Blocked Refund (02)" />
                       </Select>
-                      <Button
-                        id="btnToggleColFilters"
-                        icon="sap-icon://filter"
-                        text="{exceptions>/filterButtonText}"
-                        type="{= ${exceptions>/hasActiveColFilters} || ${exceptions>/showColumnFilters} ? 'Emphasized' : 'Transparent' }"
-                        press=".onToggleColumnFilters"
-                        tooltip="Toggle column filter inputs" />
                       <Button
                         icon="sap-icon://clear-filter"
                         text="Reset"
@@ -997,12 +1260,11 @@
                             <Select
                               selectedKey="{exceptions>/colFilter_category}"
                               change=".onColFilterChange"
-                              visible="{exceptions>/showColumnFilters}"
                               width="100%"
                               class="amzColFilterControl"
                               tooltip="Filter Category">
                               <core:Item key="ALL" text="All Categories" />
-                              <core:Item key="AMOUNT_MISMATCH" text="Mismatch" />
+                              <core:Item key="AMOUNT_MISMATCH" text="Amount Mismatch" />
                               <core:Item key="MISSING_ORDER" text="Missing Order" />
                               <core:Item key="MISSING_REFUND" text="Missing Refund" />
                               <core:Item key="BLOCKED_ORDER" text="Block (62)" />
@@ -1012,8 +1274,8 @@
                         </header>
                       </Column>
 
-                      <!-- Column 2: Type (4%) -->
-                      <Column width="4%" demandPopin="false">
+                      <!-- Column 2: Type (6%) -->
+                      <Column width="6%" demandPopin="false">
                         <header>
                           <VBox class="amzColHeaderBox" width="100%">
                             <HBox alignItems="Center" class="amzColHeaderTop">
@@ -1023,7 +1285,6 @@
                             <Select
                               selectedKey="{exceptions>/colFilter_type}"
                               change=".onColFilterChange"
-                              visible="{exceptions>/showColumnFilters}"
                               width="100%"
                               class="amzColFilterControl"
                               tooltip="Filter Type">
@@ -1043,15 +1304,6 @@
                               <Link text="Order ID" class="amzColHeaderLink" press=".onSortOrderId" tooltip="Sort Order ID" />
                               <core:Icon src="{exceptions>/sortIcon_orderId}" press=".onSortOrderId" class="amzColSortIcon" tooltip="Sort Order ID" />
                             </HBox>
-                            <Input
-                              value="{exceptions>/colFilter_orderId}"
-                              placeholder="Filter order..."
-                              liveChange=".onColFilterChange"
-                              showClearIcon="true"
-                              visible="{exceptions>/showColumnFilters}"
-                              width="100%"
-                              class="amzColFilterControl"
-                              tooltip="Filter by Order ID" />
                           </VBox>
                         </header>
                       </Column>
@@ -1064,15 +1316,6 @@
                               <Link text="Amazon Document" class="amzColHeaderLink" press=".onSortDocumentId" tooltip="Sort Amazon Document" />
                               <core:Icon src="{exceptions>/sortIcon_documentId}" press=".onSortDocumentId" class="amzColSortIcon" tooltip="Sort Amazon Document" />
                             </HBox>
-                            <Input
-                              value="{exceptions>/colFilter_documentId}"
-                              placeholder="Filter doc..."
-                              liveChange=".onColFilterChange"
-                              showClearIcon="true"
-                              visible="{exceptions>/showColumnFilters}"
-                              width="100%"
-                              class="amzColFilterControl"
-                              tooltip="Filter by Amazon Document" />
                           </VBox>
                         </header>
                       </Column>
@@ -1085,36 +1328,27 @@
                               <Link text="Posted Date (PST)" class="amzColHeaderLink" press=".onSortPostedDate" tooltip="Sort Posted Date (PST)" />
                               <core:Icon src="{exceptions>/sortIcon_postedDate}" press=".onSortPostedDate" class="amzColSortIcon" tooltip="Sort Posted Date (PST)" />
                             </HBox>
-                            <Input
-                              value="{exceptions>/colFilter_postedDate}"
-                              placeholder="Filter date..."
-                              liveChange=".onColFilterChange"
-                              showClearIcon="true"
-                              visible="{exceptions>/showColumnFilters}"
-                              width="100%"
-                              class="amzColFilterControl"
-                              tooltip="Filter by Posted Date (PST)" />
                           </VBox>
                         </header>
                       </Column>
 
-                      <!-- Column 6: FinEVENTGroup (9%) -->
+                      <!-- Column 6: Fin Event Group (9%) -->
                       <Column width="9%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
                         <header>
                           <VBox class="amzColHeaderBox" width="100%">
                             <HBox alignItems="Center" class="amzColHeaderTop">
-                              <Link text="FinEVENTGroup" class="amzColHeaderLink" press=".onSortFinEventGroup" tooltip="Sort FinEVENTGroup" />
-                              <core:Icon src="{exceptions>/sortIcon_finEventGroup}" press=".onSortFinEventGroup" class="amzColSortIcon" tooltip="Sort FinEVENTGroup" />
+                              <Link text="Fin Event Group" class="amzColHeaderLink" press=".onSortFinEventGroup" tooltip="Sort Fin Event Group" />
+                              <core:Icon src="{exceptions>/sortIcon_finEventGroup}" press=".onSortFinEventGroup" class="amzColSortIcon" tooltip="Sort Fin Event Group" />
                             </HBox>
-                            <Input
-                              value="{exceptions>/colFilter_finEventGroup}"
-                              placeholder="Filter group..."
-                              liveChange=".onColFilterChange"
-                              showClearIcon="true"
-                              visible="{exceptions>/showColumnFilters}"
+                            <Select
+                              selectedKey="{exceptions>/colFilter_finEventGroup}"
+                              items="{exceptions>/availableFinEventGroups}"
+                              change=".onColFilterChange"
                               width="100%"
                               class="amzColFilterControl"
-                              tooltip="Filter by Financial Event Group ID" />
+                              tooltip="Filter Fin Event Group">
+                              <core:Item key="{exceptions>key}" text="{exceptions>text}" />
+                            </Select>
                           </VBox>
                         </header>
                       </Column>
@@ -1127,80 +1361,51 @@
                               <Link text="Settlement" class="amzColHeaderLink" press=".onSortSettlement" tooltip="Sort Settlement" />
                               <core:Icon src="{exceptions>/sortIcon_settlement}" press=".onSortSettlement" class="amzColSortIcon" tooltip="Sort Settlement" />
                             </HBox>
-                            <Input
-                              value="{exceptions>/colFilter_settlement}"
-                              placeholder="Filter settlement..."
-                              liveChange=".onColFilterChange"
-                              showClearIcon="true"
-                              visible="{exceptions>/showColumnFilters}"
+                            <Select
+                              selectedKey="{exceptions>/colFilter_settlement}"
+                              items="{exceptions>/availableSettlements}"
+                              change=".onColFilterChange"
                               width="100%"
                               class="amzColFilterControl"
-                              tooltip="Filter by Settlement ID" />
+                              tooltip="Filter Settlement">
+                              <core:Item key="{exceptions>key}" text="{exceptions>text}" />
+                            </Select>
                           </VBox>
                         </header>
                       </Column>
 
-                      <!-- Column 8: Amazon Amount (8%) -->
-                      <Column width="8%" hAlign="End" demandPopin="false">
+                      <!-- Column 8: Amazon Amount (7%) -->
+                      <Column width="7%" hAlign="End" demandPopin="false">
                         <header>
                           <VBox class="amzColHeaderBox" width="100%">
                             <HBox justifyContent="End" alignItems="Center" class="amzColHeaderTop">
                               <Link text="Amazon Amount" class="amzColHeaderLink" press=".onSortAmazonAmount" tooltip="Sort Amazon Amount" />
                               <core:Icon src="{exceptions>/sortIcon_amazonAmount}" press=".onSortAmazonAmount" class="amzColSortIcon" tooltip="Sort Amazon Amount" />
                             </HBox>
-                            <Input
-                              value="{exceptions>/colFilter_amazonAmount}"
-                              placeholder="Min $..."
-                              liveChange=".onColFilterChange"
-                              showClearIcon="true"
-                              textAlign="End"
-                              visible="{exceptions>/showColumnFilters}"
-                              width="100%"
-                              class="amzColFilterControl"
-                              tooltip="Filter minimum Amazon Amount" />
                           </VBox>
                         </header>
                       </Column>
 
-                      <!-- Column 9: S/4 Amount (8%) -->
-                      <Column width="8%" hAlign="End" demandPopin="false">
+                      <!-- Column 9: SAP Amount (7%) -->
+                      <Column width="7%" hAlign="End" demandPopin="false">
                         <header>
                           <VBox class="amzColHeaderBox" width="100%">
                             <HBox justifyContent="End" alignItems="Center" class="amzColHeaderTop">
-                              <Link text="S/4 Amount" class="amzColHeaderLink" press=".onSortS4Amount" tooltip="Sort S/4 Amount" />
-                              <core:Icon src="{exceptions>/sortIcon_s4Amount}" press=".onSortS4Amount" class="amzColSortIcon" tooltip="Sort S/4 Amount" />
+                              <Link text="SAP Amount" class="amzColHeaderLink" press=".onSortS4Amount" tooltip="Sort SAP Amount" />
+                              <core:Icon src="{exceptions>/sortIcon_s4Amount}" press=".onSortS4Amount" class="amzColSortIcon" tooltip="Sort SAP Amount" />
                             </HBox>
-                            <Input
-                              value="{exceptions>/colFilter_s4Amount}"
-                              placeholder="Min $..."
-                              liveChange=".onColFilterChange"
-                              showClearIcon="true"
-                              textAlign="End"
-                              visible="{exceptions>/showColumnFilters}"
-                              width="100%"
-                              class="amzColFilterControl"
-                              tooltip="Filter minimum S/4 Amount" />
                           </VBox>
                         </header>
                       </Column>
 
-                      <!-- Column 10: S/4 Document (9%) -->
+                      <!-- Column 10: SAP SD Document (9%) -->
                       <Column width="9%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
                         <header>
                           <VBox class="amzColHeaderBox" width="100%">
                             <HBox alignItems="Center" class="amzColHeaderTop">
-                              <Link text="S/4 Document" class="amzColHeaderLink" press=".onSortS4Document" tooltip="Sort S/4 Document" />
-                              <core:Icon src="{exceptions>/sortIcon_s4Document}" press=".onSortS4Document" class="amzColSortIcon" tooltip="Sort S/4 Document" />
+                              <Link text="SAP SD Document" class="amzColHeaderLink" press=".onSortS4Document" tooltip="Sort SAP SD Document" />
+                              <core:Icon src="{exceptions>/sortIcon_s4Document}" press=".onSortS4Document" class="amzColSortIcon" tooltip="Sort SAP SD Document" />
                             </HBox>
-                            <Input
-                              value="{exceptions>/colFilter_s4Document}"
-                              placeholder="Filter s/4..."
-                              liveChange=".onColFilterChange"
-                              showClearIcon="true"
-                              visible="{exceptions>/showColumnFilters}"
-                              width="100%"
-                              class="amzColFilterControl"
-                              tooltip="Filter by S/4 Document" />
                           </VBox>
                         </header>
                       </Column>
@@ -1213,15 +1418,16 @@
                               <Link text="SAP Doc Date" class="amzColHeaderLink" press=".onSortS4DocumentDate" tooltip="Sort SAP Document Date" />
                               <core:Icon src="{exceptions>/sortIcon_s4DocumentDate}" press=".onSortS4DocumentDate" class="amzColSortIcon" tooltip="Sort SAP Document Date" />
                             </HBox>
-                            <Input
+                            <DatePicker
+                              id="colFilter_s4DocumentDate"
                               value="{exceptions>/colFilter_s4DocumentDate}"
-                              placeholder="Filter date..."
-                              liveChange=".onColFilterChange"
-                              showClearIcon="true"
-                              visible="{exceptions>/showColumnFilters}"
+                              valueFormat="yyyy-MM-dd"
+                              displayFormat="yyyy-MM-dd"
+                              placeholder="Date"
+                              change=".onColFilterS4DocDateChange"
                               width="100%"
                               class="amzColFilterControl"
-                              tooltip="Filter by SAP Document Date" />
+                              tooltip="Filter SAP Document Date" />
                           </VBox>
                         </header>
                       </Column>
@@ -1237,7 +1443,6 @@
                             <Select
                               selectedKey="{exceptions>/colFilter_status}"
                               change=".onColFilterChange"
-                              visible="{exceptions>/showColumnFilters}"
                               width="100%"
                               class="amzColFilterControl"
                               tooltip="Filter Status">
@@ -1258,7 +1463,15 @@
                             state="{exceptions>categoryState}"
                             class="amzExceptionBadge amzCategoryBadge" />
                           <Text text="{exceptions>transactionType}" wrapping="false" class="amzTypeBadge" />
-                          <Text text="{exceptions>orderId}" wrapping="false" class="amzExceptionMono amzOrderIdCell" tooltip="{exceptions>orderId}" />
+                          <VBox class="amzOrderIdColBox">
+                            <Text text="{exceptions>orderId}" wrapping="false" class="amzExceptionMono amzOrderIdCell" tooltip="{exceptions>orderId}" />
+                            <Link
+                              text="View shipping address"
+                              press=".onViewShippingAddress"
+                              class="amzShippingAddressLink"
+                              visible="{= !!${exceptions>orderId} }"
+                              tooltip="Click to view shipping address" />
+                          </VBox>
                           <Text text="{exceptions>documentId}" wrapping="false" class="amzExceptionMono amzDocIdCell" tooltip="{exceptions>documentId}" />
                           <Text
                             text="{= ${exceptions>postedDatePst} || ${exceptions>postedDate} || '—' }"

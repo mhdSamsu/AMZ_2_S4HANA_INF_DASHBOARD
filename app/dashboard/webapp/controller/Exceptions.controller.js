@@ -5,7 +5,14 @@ sap.ui.define([
   "sap/ui/core/format/DateFormat",
   "sap/m/MessageBox",
   "sap/m/MessageToast"
-], (Controller, JSONModel, NumberFormat, DateFormat, MessageBox, MessageToast) => {
+], (
+  Controller,
+  JSONModel,
+  NumberFormat,
+  DateFormat,
+  MessageBox,
+  MessageToast
+) => {
   "use strict";
 
   const EXCEPTIONS_PATH = "/odata/v4/amazon-transactions/getAmazonS4Exceptions";
@@ -30,6 +37,8 @@ sap.ui.define([
           error: "",
           filterDescription: "",
           categoryFilter: "ALL",
+          matchedCount: 0,
+          matchedDisplay: "0",
           amountMismatchCount: 0,
           amountMismatchDisplay: "0",
           missingOrderCount: 0,
@@ -43,11 +52,15 @@ sap.ui.define([
         }),
         "exceptions"
       );
-      this.loadExceptions();
+      // Data is loaded when Go is clicked
     },
 
     onNavBack() {
       this.getOwnerComponent().getRouter().navTo("dashboard");
+    },
+
+    onGo() {
+      this.loadExceptions();
     },
 
     onRefresh() {
@@ -58,7 +71,7 @@ sap.ui.define([
       if (!event.getParameter("valid")) {
         return;
       }
-      this.loadExceptions();
+      // Date changed; data loaded on Go
     },
 
     onCategoryFilterChange() {
@@ -69,7 +82,7 @@ sap.ui.define([
       const model = this.getView().getModel("exceptions");
       const rows = model.getProperty("/visibleItems") || [];
       if (!rows.length) {
-        MessageBox.information("There are no exception rows to download.");
+        MessageBox.information("There are no transaction rows to download.");
         return;
       }
 
@@ -77,7 +90,7 @@ sap.ui.define([
       const calendarDate = this._toIsoDate(kpi.getProperty("/calendarDate"));
       const filter = model.getProperty("/categoryFilter") || "ALL";
       const filterSlug = filter === "ALL" ? "all" : String(filter).toLowerCase();
-      const fileName = `Amazon_S4_Exceptions_${calendarDate}_${filterSlug}.xlsx`;
+      const fileName = `Amazon_S4_Transactions_${calendarDate}_${filterSlug}.xlsx`;
 
       sap.ui.require(
         ["sap/ui/export/Spreadsheet", "sap/ui/export/library"],
@@ -125,12 +138,12 @@ sap.ui.define([
         { label: "Type", property: "transactionType", type: EdmType.String, width: 12 },
         { label: "Order ID", property: "orderId", type: EdmType.String, width: 22 },
         { label: "Amazon document", property: "documentId", type: EdmType.String, width: 22 },
-        { label: "FinEVENTGroup", property: "finEventGroup", type: EdmType.String, width: 24 },
+        { label: "Fin Event Group", property: "finEventGroup", type: EdmType.String, width: 24 },
         { label: "Settlement", property: "settlement", type: EdmType.String, width: 20 },
         { label: "Amazon amount", property: "amazonAmount", type: EdmType.Number, scale: 2, width: 14 },
-        { label: "S/4 amount", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
+        { label: "SAP amount", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
         { label: "Currency", property: "currency", type: EdmType.String, width: 10 },
-        { label: "S/4 document", property: "s4Document", type: EdmType.String, width: 16 },
+        { label: "SAP SD document", property: "s4Document", type: EdmType.String, width: 16 },
         { label: "SAP Document Date", property: "s4DocumentDate", type: EdmType.String, width: 18 },
         { label: "Status", property: "transactionStatus", type: EdmType.String, width: 12 },
         { label: "Posted date (PST)", property: "postedDate", type: EdmType.String, width: 24 },
@@ -166,6 +179,9 @@ sap.ui.define([
         const missingRefund = Number(data.missingRefundCount) || 0;
         const blockedOrder = Number(data.blockedOrderCount) || 0;
         const blockedRefund = Number(data.blockedRefundCount) || 0;
+        const matched = Number(data.matchedCount) || items.filter((r) => r.category === "MATCHED").length;
+        model.setProperty("/matchedCount", matched);
+        model.setProperty("/matchedDisplay", this._intFormat.format(matched));
         model.setProperty("/amountMismatchCount", mismatch);
         model.setProperty("/amountMismatchDisplay", this._intFormat.format(mismatch));
         model.setProperty("/missingOrderCount", missingOrder);
@@ -195,7 +211,12 @@ sap.ui.define([
       const model = this.getView().getModel("exceptions");
       const filter = model.getProperty("/categoryFilter") || "ALL";
       const items = model.getProperty("/items") || [];
-      const visible = filter === "ALL" ? items : items.filter((row) => row.category === filter);
+      let visible = items;
+      if (filter === "EXCEPTIONS_ONLY") {
+        visible = items.filter((row) => row.category !== "MATCHED");
+      } else if (filter !== "ALL") {
+        visible = items.filter((row) => row.category === filter);
+      }
       model.setProperty("/visibleItems", visible);
       model.setProperty("/hasVisibleRows", visible.length > 0);
       model.setProperty(
@@ -248,6 +269,8 @@ sap.ui.define([
         categoryState = "Warning";
       } else if (cat === "MISSING_ORDER" || cat === "MISSING_REFUND") {
         categoryState = "Error";
+      } else if (cat === "MATCHED") {
+        categoryState = "Success";
       }
 
       let statusFormatted = rawStatus || "—";
@@ -301,6 +324,94 @@ sap.ui.define([
         return this._isoDateFormat.format(new Date());
       }
       return this._isoDateFormat.format(date);
+    },
+
+    onViewShippingAddress(event) {
+      const oLink = event.getSource();
+      const oCtx = oLink.getBindingContext("exceptions");
+      if (!oCtx) {
+        return;
+      }
+      const oRow = oCtx.getObject();
+      const orderId = oRow?.orderId;
+      if (!orderId) {
+        return;
+      }
+
+      if (!this._shippingAddressCache) {
+        this._shippingAddressCache = new Map();
+      }
+
+      const oPopover = this.byId("shippingAddressPopover");
+      if (!oPopover) {
+        return;
+      }
+
+      let oAddrModel = this.getView().getModel("addr");
+      if (!oAddrModel) {
+        oAddrModel = new JSONModel({
+          orderId: "",
+          loading: false,
+          error: "",
+          address: null
+        });
+        this.getView().setModel(oAddrModel, "addr");
+      }
+
+      oAddrModel.setData({
+        orderId: orderId,
+        loading: true,
+        error: "",
+        address: null
+      });
+
+      oPopover.openBy(oLink);
+
+      if (oRow.shippingAddress && (oRow.shippingAddress.addressLine1 || oRow.shippingAddress.city || oRow.shippingAddress.shippingAddressStatus)) {
+        this._shippingAddressCache.set(orderId, oRow.shippingAddress);
+        oAddrModel.setProperty("/loading", false);
+        oAddrModel.setProperty("/address", oRow.shippingAddress);
+        return;
+      }
+
+      if (this._shippingAddressCache.has(orderId)) {
+        const cached = this._shippingAddressCache.get(orderId);
+        oAddrModel.setProperty("/loading", false);
+        oAddrModel.setProperty("/address", cached);
+        return;
+      }
+
+      const headers = { Accept: "application/json" };
+      if (/^localhost$|^127\.0\.0\.1$/i.test(window.location.hostname)) {
+        headers.Authorization = "Basic " + btoa("alice:alice");
+      }
+      const url = `/odata/v4/amazon-transactions/getOrderShippingAddress(orderId='${encodeURIComponent(orderId)}')`;
+      fetch(url, { method: "GET", headers, credentials: "same-origin" })
+        .then(async (res) => {
+          if (!res.ok) {
+            throw new Error(this._extractError(await res.text(), res.status));
+          }
+          const data = await res.json();
+          const address = data?.value !== undefined ? data.value : data;
+          if (!address) {
+            throw new Error("No shipping address returned for this order.");
+          }
+          this._shippingAddressCache.set(orderId, address);
+          oRow.shippingAddress = address;
+          oAddrModel.setProperty("/loading", false);
+          oAddrModel.setProperty("/address", address);
+        })
+        .catch((err) => {
+          oAddrModel.setProperty("/loading", false);
+          oAddrModel.setProperty("/error", err.message || "Failed to load shipping address");
+        });
+    },
+
+    onCloseShippingAddressPopover() {
+      const oPopover = this.byId("shippingAddressPopover");
+      if (oPopover) {
+        oPopover.close();
+      }
     },
 
     _extractError(body, status) {

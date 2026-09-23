@@ -8,9 +8,19 @@ sap.ui.define([
   const emptySlice = () => ({
     count: 0,
     totalAmount: 0,
+    amazonAmount: 0,
+    s4Amount: 0,
+    difference: 0,
     currency: "USD",
     amountDisplay: "—",
-    countDisplay: "0"
+    amazonAmountDisplay: "—",
+    s4AmountDisplay: "—",
+    differenceDisplay: "—",
+    countDisplay: "0",
+    isZero: true,
+    isNonZero: false,
+    isDiffZero: true,
+    isDiffNonZero: false
   });
 
   return UIComponent.extend("amz.dashboard.Component", {
@@ -28,15 +38,26 @@ sap.ui.define([
       const kpiModel = new JSONModel({
         busy: false,
         error: "",
+        connectionError: "",
+        connectionStatus: {
+          checking: false,
+          allOk: true,
+          amazonOk: true,
+          s4Ok: true,
+          amazonMsg: "",
+          s4Msg: ""
+        },
         filterDescription: "",
         cmFilterDescription: "",
         dgFilterDescription: "",
-        soldToParty: "1222689",
-        createdByUser: "INF_AMZN_QS4",
+        soldToParty: "",
+        createdByUser: "",
         calendarDate: null,
+        dateDelayDays: 2,
         // Shipment KBIs
         releasedShipment: emptySlice(),
         deferredShipment: emptySlice(),
+        deferredReleasedShipment: emptySlice(),
         allOrders: emptySlice(),
         completedOrders: emptySlice(),
         openOrders: emptySlice(),
@@ -53,6 +74,7 @@ sap.ui.define([
         // Refund KBIs
         releasedRefund: emptySlice(),
         deferredRefund: emptySlice(),
+        deferredReleasedRefund: emptySlice(),
         allCreditMemos: emptySlice(),
         completedCreditMemos: emptySlice(),
         openCreditMemos: emptySlice(),
@@ -74,9 +96,22 @@ sap.ui.define([
         dgShareOpenLabel: "0%",
         dgShareOtherLabel: "100%"
       });
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      kpiModel.setProperty("/calendarDate", today);
+
+      let delayDays = 2;
+      try {
+        const urlParams = new URLSearchParams(window.location.search);
+        const urlDelay = urlParams.get("dateDelay") ?? urlParams.get("delay");
+        const manifestDelay = this.getManifestEntry("/sap.ui5/config/dateDelayDays");
+        delayDays = Math.max(0, Number(urlDelay !== null && urlDelay !== undefined ? urlDelay : (manifestDelay ?? 2)));
+      } catch {
+        delayDays = 2;
+      }
+
+      const initialDate = new Date();
+      initialDate.setDate(initialDate.getDate() - delayDays);
+      initialDate.setHours(0, 0, 0, 0);
+      kpiModel.setProperty("/calendarDate", initialDate);
+      kpiModel.setProperty("/dateDelayDays", delayDays);
       this.setModel(kpiModel, "kpi");
 
       const exceptionsModel = new JSONModel({
@@ -85,6 +120,9 @@ sap.ui.define([
         filterDescription: "",
         categoryFilter: "ALL",
         searchQuery: "",
+        matchedCount: 0,
+        matchedDisplay: "0",
+        isMatchedActive: false,
         amountMismatchCount: 0,
         amountMismatchDisplay: "0",
         missingOrderCount: 0,
@@ -104,22 +142,26 @@ sap.ui.define([
         subtotalAmazonBadge: "Amazon: 0.00 USD",
         subtotalS4Amount: 0,
         subtotalS4AmountDisplay: "0.00 USD",
-        subtotalSapBadge: "S/4: 0.00 USD",
+        subtotalSapBadge: "SAP: 0.00 USD",
         subtotalDiff: 0,
-        subtotalDiffDisplay: "+0.00 USD",
-        subtotalDiffBadge: "Variance: +0.00 USD",
+        subtotalDiffDisplay: "0.00 USD",
+        subtotalDiffBadge: "Variance: 0.00 USD",
+        isVarianceZero: true,
+        isVarianceNonZero: false,
         colFilter_category: "ALL",
         colFilter_type: "ALL",
         colFilter_orderId: "",
         colFilter_documentId: "",
         colFilter_postedDate: "",
-        colFilter_finEventGroup: "",
-        colFilter_settlement: "",
+        colFilter_finEventGroup: "ALL",
+        colFilter_settlement: "ALL",
         colFilter_amazonAmount: "",
         colFilter_s4Amount: "",
         colFilter_s4Document: "",
         colFilter_s4DocumentDate: "",
         colFilter_status: "ALL",
+        availableFinEventGroups: [{ key: "ALL", text: "All Event Groups" }],
+        availableSettlements: [{ key: "ALL", text: "All Settlements" }],
         showColumnFilters: false,
         hasActiveFilters: false,
         hasActiveColFilters: false,

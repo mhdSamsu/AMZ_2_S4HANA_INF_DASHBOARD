@@ -8,21 +8,24 @@
  * are all empty (fiscal year 0 counts as empty); otherwise Cleared.
  */
 import cds from '@sap/cds';
-import { getS4Config } from './s4-config.js';
+import { getS4Config, resolveCreatedByUser, DEFAULT_CREATED_BY } from './s4-config.js';
 import { s4ODataGet, unwrapODataResults } from './s4-http.js';
 import { resolveCalendarDate } from './s4-sales-order-kpis.js';
 
 const LOG = cds.log('s4hana-dg-kpi');
 
-const GL_LINE_ITEM_PATH =
-  '/sap/opu/odata/sap/API_GLACCOUNTLINEITEM/GLAccountLineItem';
-const PAGE_SIZE = 500;
-const MAX_PAGES = 40;
+export const GL_LINE_ITEM_PATH =
+  process.env.S4_GL_LINE_ITEM_PATH || '/sap/opu/odata/sap/API_GLACCOUNTLINEITEM/GLAccountLineItem';
+export const PAGE_SIZE = Number(process.env.S4_KPI_PAGE_SIZE || process.env.S4_PAGE_SIZE || 500);
+export const MAX_PAGES = Number(process.env.S4_KPI_MAX_PAGES || process.env.S4_MAX_PAGES || 40);
 
-const DEFAULT_CREATED_BY = 'INF_AMZN_QS4';
-const POSTING_KEYS = ['11', '01'];
-const LEDGER = '0L';
-const DOCUMENT_TYPE = 'DG';
+export const POSTING_KEYS = (
+  process.env.S4_PAYMENT_POSTING_KEYS
+    ? process.env.S4_PAYMENT_POSTING_KEYS.split(',').map((k) => k.trim()).filter(Boolean)
+    : ['11', '01']
+);
+export const LEDGER = process.env.S4_PAYMENT_LEDGER || '0L';
+export const DOCUMENT_TYPE = process.env.S4_PAYMENT_DOCUMENT_TYPE || 'DG';
 
 /**
  * @param {{
@@ -31,37 +34,48 @@ const DOCUMENT_TYPE = 'DG';
  * }} params
  */
 export async function getAmazonPaymentDocumentDgKpis(params = {}) {
-  const createdByUser =
-    String(params.createdByUser || DEFAULT_CREATED_BY).trim() || DEFAULT_CREATED_BY;
+  const config = await getS4Config();
+  const createdByUser = await resolveCreatedByUser(params.createdByUser);
   const calendarDate = resolveCalendarDate(params.calendarDate);
 
+  const postingKeys = config.paymentPostingKeys || POSTING_KEYS;
+  const ledger = config.paymentLedger || LEDGER;
+  const documentType = config.paymentDocumentType || DOCUMENT_TYPE;
+
   const dayLiteral = `datetime'${calendarDate}T00:00:00'`;
-  const postingKeyFilter = POSTING_KEYS.map((key) => `PostingKey eq '${key}'`).join(' or ');
+  const postingKeyFilter = postingKeys.map((key) => `PostingKey eq '${key}'`).join(' or ');
   const baseFilter =
     `(${postingKeyFilter})` +
-    ` and Ledger eq '${LEDGER}'` +
-    ` and AccountingDocumentType eq '${DOCUMENT_TYPE}'` +
+    ` and Ledger eq '${escapeLiteral(ledger)}'` +
+    ` and AccountingDocumentType eq '${escapeLiteral(documentType)}'` +
     ` and AccountingDocCreatedByUser eq '${escapeLiteral(createdByUser)}'` +
     ` and PostingDate eq ${dayLiteral}`;
 
-  const config = await getS4Config();
   const rows = await fetchAllPaymentDgKpiRows(config, baseFilter);
   return buildAmazonPaymentDocumentDgDashboard(rows, {
     createdByUser,
-    calendarDate
-  });
+    calendarDate,
+    postingKeys,
+    ledger,
+    documentType
+  }, config);
 }
 
 /**
  * Pure aggregation used by the dashboard KPI endpoint (and unit tests).
  *
  * @param {Array<object>} rows
- * @param {{ createdByUser: string, calendarDate: string }} meta
+ * @param {{ createdByUser: string, calendarDate: string, postingKeys?: string[], ledger?: string, documentType?: string }} meta
+ * @param {object} [config]
  */
-export function buildAmazonPaymentDocumentDgDashboard(rows, meta) {
+export function buildAmazonPaymentDocumentDgDashboard(rows, meta, config = null) {
   const all = emptySlice();
   const cleared = emptySlice();
   const open = emptySlice();
+
+  const postingKeys = meta?.postingKeys || config?.paymentPostingKeys || POSTING_KEYS;
+  const ledger = meta?.ledger || config?.paymentLedger || LEDGER;
+  const documentType = meta?.documentType || config?.paymentDocumentType || DOCUMENT_TYPE;
 
   for (const row of rows) {
     const amount = toNumber(row.AmountInCompanyCodeCurrency ?? row.AmountInTransactionCurrency);
@@ -100,8 +114,8 @@ export function buildAmazonPaymentDocumentDgDashboard(rows, meta) {
     calendarDate: meta.calendarDate,
     createdByUser: meta.createdByUser,
     filterDescription:
-      `CalendarDate(PostingDate)='${meta.calendarDate}', PostingKey in ('${POSTING_KEYS.join("','")}'), ` +
-      `Ledger='${LEDGER}', AccountingDocumentType='${DOCUMENT_TYPE}', ` +
+      `CalendarDate(PostingDate)='${meta.calendarDate}', PostingKey in ('${postingKeys.join("','")}'), ` +
+      `Ledger='${ledger}', AccountingDocumentType='${documentType}', ` +
       `AccountingDocCreatedByUser='${meta.createdByUser}'`
   };
 }

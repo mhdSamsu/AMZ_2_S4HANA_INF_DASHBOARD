@@ -1,11 +1,20 @@
 sap.ui.define([
   "sap/ui/core/mvc/Controller",
+  "sap/ui/model/json/JSONModel",
   "sap/ui/core/format/NumberFormat",
   "sap/ui/core/format/DateFormat",
   "sap/m/MessageBox",
   "sap/m/MessageToast",
   "sap/m/HBox"
-], (Controller, NumberFormat, DateFormat, MessageBox, MessageToast, HBox) => {
+], (
+  Controller,
+  JSONModel,
+  NumberFormat,
+  DateFormat,
+  MessageBox,
+  MessageToast,
+  HBox
+) => {
   "use strict";
 
   const SO_KPI_PATH = "/odata/v4/s4hana/getAmazonSalesOrderKpis";
@@ -17,7 +26,7 @@ sap.ui.define([
   const TIMEZONE = "America/Los_Angeles";
 
   return Controller.extend("amz.dashboard.controller.Dashboard", {
-    onInit() {
+    async onInit() {
       this._amountFormat = NumberFormat.getCurrencyInstance({
         currencyCode: false,
         decimals: 2
@@ -32,6 +41,38 @@ sap.ui.define([
       this._isoDateFormat = DateFormat.getDateInstance({
         pattern: "yyyy-MM-dd"
       });
+
+      await this._loadServerConfig();
+      // Do not load data on page init; data is loaded when user clicks the "Go" button.
+    },
+
+    async _loadServerConfig() {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.has("dateDelay") || urlParams.has("delay")) {
+        return;
+      }
+      try {
+        const res = await fetch("/api/config", { credentials: "same-origin" });
+        if (res.ok) {
+          const config = await res.json();
+          const serverDelay = Number(config?.dateDelayDays);
+          if (!isNaN(serverDelay) && serverDelay >= 0) {
+            const kpi = this.getView().getModel("kpi");
+            const currentDelay = kpi?.getProperty("/dateDelayDays");
+            if (currentDelay !== serverDelay && kpi) {
+              kpi.setProperty("/dateDelayDays", serverDelay);
+              const targetDate = new Date();
+              targetDate.setDate(targetDate.getDate() - serverDelay);
+              kpi.setProperty("/calendarDate", targetDate);
+            }
+          }
+        }
+      } catch (e) {
+        // Fall back gracefully to Component default
+      }
+    },
+
+    onGo() {
       this.loadKpis();
     },
 
@@ -43,7 +84,7 @@ sap.ui.define([
       if (!event.getParameter("valid")) {
         return;
       }
-      this.loadKpis();
+      // Date selected; user will click Go to load data
     },
 
     onAfterRendering() {
@@ -66,15 +107,25 @@ sap.ui.define([
     async loadKpis() {
       const kpi = this.getView().getModel("kpi");
       const exceptionsModel = this.getView().getModel("exceptions");
-      const soldToParty = kpi.getProperty("/soldToParty") || "1222689";
-      const createdByUser = kpi.getProperty("/createdByUser") || "INF_AMZN_QS4";
+      const soldToParty = kpi.getProperty("/soldToParty") || "";
+      const createdByUser = kpi.getProperty("/createdByUser") || "";
       const calendarDate = this._toIsoDate(kpi.getProperty("/calendarDate"));
+      const userParam =
+        createdByUser && createdByUser !== "INF_AMZN_QS4"
+          ? `createdByUser='${String(createdByUser).replace(/'/g, "''")}',`
+          : "";
+      const soldToParam =
+        soldToParty && soldToParty !== "1222689"
+          ? `soldToParty='${String(soldToParty).replace(/'/g, "''")}',`
+          : "";
       const params =
-        `(soldToParty='${String(soldToParty).replace(/'/g, "''")}',` +
-        `createdByUser='${String(createdByUser).replace(/'/g, "''")}',` +
+        `(` +
+        soldToParam +
+        userParam +
         `calendarDate='${calendarDate}')`;
       const dgParams =
-        `(createdByUser='${String(createdByUser).replace(/'/g, "''")}',` +
+        `(` +
+        userParam +
         `calendarDate='${calendarDate}')`;
       const exParams =
         `(calendarDate='${calendarDate}',` +
@@ -83,9 +134,42 @@ sap.ui.define([
 
       kpi.setProperty("/busy", true);
       kpi.setProperty("/error", "");
+      kpi.setProperty("/connectionError", "");
       if (exceptionsModel) {
         exceptionsModel.setProperty("/busy", true);
         exceptionsModel.setProperty("/error", "");
+      }
+
+      // Pre-flight connection check to Amazon & S/4HANA before heavy KPI queries
+      try {
+        const connHeaders = this._kpiHeaders();
+        const connRes = await fetch("/odata/v4/amazon-transactions/checkConnections()", {
+          method: "GET",
+          headers: connHeaders,
+          credentials: "same-origin"
+        });
+        if (connRes.ok) {
+          const connData = await connRes.json();
+          const connResult = connData?.value || connData;
+          const amzStatus = connResult?.amazon;
+          const s4Status = connResult?.s4hana;
+          const issues = [];
+          if (amzStatus && !amzStatus.connected) {
+            issues.push(`Amazon SP-API: ${amzStatus.message || "Disconnected"}`);
+          }
+          if (s4Status && !s4Status.connected) {
+            issues.push(`S/4HANA: ${s4Status.message || "Disconnected"}`);
+          }
+          if (issues.length > 0) {
+            kpi.setProperty("/connectionStatus", "Warning");
+            kpi.setProperty("/connectionError", `Connection Notice: ${issues.join(" · ")}`);
+          } else {
+            kpi.setProperty("/connectionStatus", "Success");
+            kpi.setProperty("/connectionError", "");
+          }
+        }
+      } catch (connErr) {
+        console.warn("Connection pre-flight check failed:", connErr);
       }
 
       try {
@@ -137,6 +221,11 @@ sap.ui.define([
             this._applyExceptionsData(exceptionsModel, exListData, calendarDate);
           }
         } else {
+          const exErrorText = await exListRes.text();
+          console.warn("Failed to load Amazon exceptions / transactions:", exListRes.status, exErrorText);
+          const errMsg = this._extractError(exErrorText, exListRes.status);
+          kpi.setProperty("/connectionStatus", "Warning");
+          kpi.setProperty("/connectionError", `Notice: Failed to load Amazon transactions (${exListRes.status}): ${errMsg}`);
           this._applyExceptionKpis(kpi, {});
           if (exceptionsModel) {
             this._applyExceptionsData(exceptionsModel, { items: [] }, calendarDate);
@@ -240,6 +329,9 @@ sap.ui.define([
       kpi.setProperty("/allDgDocuments", this._formatSlice(all));
       kpi.setProperty("/clearedDgDocuments", this._formatSlice(cleared));
       kpi.setProperty("/openDgDocuments", this._formatSlice(open));
+      kpi.setProperty("/allDg", this._formatSlice(all));
+      kpi.setProperty("/clearedDg", this._formatSlice(cleared));
+      kpi.setProperty("/openDg", this._formatSlice(open));
       kpi.setProperty("/dgFilterDescription", data.filterDescription || "");
 
       const shares = this._calcShares(all.count, cleared.count, open.count);
@@ -255,15 +347,17 @@ sap.ui.define([
     },
 
     _applyExceptionKpis(kpi, data) {
-      // 8 slices for shipments & refunds
+      // 10 slices for shipments & refunds
       kpi.setProperty("/releasedShipment", this._formatSlice(data.releasedShipment || {}));
       kpi.setProperty("/deferredShipment", this._formatSlice(data.deferredShipment || {}));
+      kpi.setProperty("/deferredReleasedShipment", this._formatSlice(data.deferredReleasedShipment || {}));
       kpi.setProperty("/salesOrderAmountMismatch", this._formatSlice(data.salesOrderAmountMismatch || {}));
       kpi.setProperty("/soAmountMismatch", this._formatSlice(data.salesOrderAmountMismatch || {}));
       kpi.setProperty("/missingSalesOrder", this._formatSlice(data.missingSalesOrder || {}));
 
       kpi.setProperty("/releasedRefund", this._formatSlice(data.releasedRefund || {}));
       kpi.setProperty("/deferredRefund", this._formatSlice(data.deferredRefund || {}));
+      kpi.setProperty("/deferredReleasedRefund", this._formatSlice(data.deferredReleasedRefund || {}));
       kpi.setProperty("/creditMemoAmountMismatch", this._formatSlice(data.creditMemoAmountMismatch || {}));
       kpi.setProperty("/cmAmountMismatch", this._formatSlice(data.creditMemoAmountMismatch || {}));
       kpi.setProperty("/missingCreditMemo", this._formatSlice(data.missingCreditMemo || {}));
@@ -276,7 +370,8 @@ sap.ui.define([
       const missingRefund = Number(data.missingRefundCount) || 0;
       const blockedOrder = Number(data.blockedOrderCount) || 0;
       const blockedRefund = Number(data.blockedRefundCount) || 0;
-      const totalExceptions = items.length;
+      const matched = Number(data.matchedCount) || items.filter((r) => r.category === "MATCHED").length;
+      const totalExceptions = mismatch + missingOrder + missingRefund + blockedOrder + blockedRefund;
 
       if (!model.getProperty("/colFilter_category")) {
         model.setProperty("/colFilter_category", "ALL");
@@ -293,11 +388,11 @@ sap.ui.define([
       if (model.getProperty("/colFilter_postedDate") === undefined) {
         model.setProperty("/colFilter_postedDate", "");
       }
-      if (model.getProperty("/colFilter_finEventGroup") === undefined) {
-        model.setProperty("/colFilter_finEventGroup", "");
+      if (!model.getProperty("/colFilter_finEventGroup")) {
+        model.setProperty("/colFilter_finEventGroup", "ALL");
       }
-      if (model.getProperty("/colFilter_settlement") === undefined) {
-        model.setProperty("/colFilter_settlement", "");
+      if (!model.getProperty("/colFilter_settlement")) {
+        model.setProperty("/colFilter_settlement", "ALL");
       }
       if (model.getProperty("/colFilter_amazonAmount") === undefined) {
         model.setProperty("/colFilter_amazonAmount", "");
@@ -314,12 +409,43 @@ sap.ui.define([
       if (!model.getProperty("/colFilter_status")) {
         model.setProperty("/colFilter_status", "ALL");
       }
+
+      // Populate dynamic dropdown options for Fin Event Group and Settlement
+      const uniqueEventGroups = Array.from(new Set(
+        items.map((i) => (i.finEventGroup || "").toString().trim()).filter(Boolean)
+      )).sort();
+      const eventGroupItems = [
+        { key: "ALL", text: "All Event Groups" },
+        ...uniqueEventGroups.map((v) => ({ key: v, text: v }))
+      ];
+      model.setProperty("/availableFinEventGroups", eventGroupItems);
+
+      const uniqueSettlements = Array.from(new Set(
+        items.map((i) => (i.settlement || "").toString().trim()).filter(Boolean)
+      )).sort();
+      const settlementItems = [
+        { key: "ALL", text: "All Settlements" },
+        ...uniqueSettlements.map((v) => ({ key: v, text: v }))
+      ];
+      model.setProperty("/availableSettlements", settlementItems);
+
+      const currentEventGroup = model.getProperty("/colFilter_finEventGroup");
+      if (currentEventGroup && currentEventGroup !== "ALL" && !uniqueEventGroups.includes(currentEventGroup)) {
+        model.setProperty("/colFilter_finEventGroup", "ALL");
+      }
+      const currentSettlement = model.getProperty("/colFilter_settlement");
+      if (currentSettlement && currentSettlement !== "ALL" && !uniqueSettlements.includes(currentSettlement)) {
+        model.setProperty("/colFilter_settlement", "ALL");
+      }
+
       if (!model.getProperty("/sortField")) {
         model.setProperty("/sortField", "");
         model.setProperty("/sortOrder", "asc");
       }
       this._updateSortIcons(model, model.getProperty("/sortField") || "", model.getProperty("/sortOrder") || "asc");
 
+      model.setProperty("/matchedCount", matched);
+      model.setProperty("/matchedDisplay", this._intFormat.format(matched));
       model.setProperty("/amountMismatchCount", mismatch);
       model.setProperty("/amountMismatchDisplay", this._intFormat.format(mismatch));
       model.setProperty("/missingOrderCount", missingOrder);
@@ -370,6 +496,63 @@ sap.ui.define([
       }
     },
 
+    _buildDateVariants(rawDateStr) {
+      if (!rawDateStr) return [];
+      const str = String(rawDateStr).trim();
+      if (!str) return [];
+      const variants = [str.toLowerCase()];
+
+      // 1. Check for ISO or hyphen-separated dates: YYYY-MM-DD
+      const isoMatch = str.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+      let y = "", m = "", d = "";
+      if (isoMatch) {
+        y = isoMatch[1];
+        m = isoMatch[2].padStart(2, "0");
+        d = isoMatch[3].padStart(2, "0");
+      } else {
+        const dt = new Date(str);
+        if (!isNaN(dt.getTime())) {
+          y = String(dt.getUTCFullYear());
+          m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+          d = String(dt.getUTCDate()).padStart(2, "0");
+        }
+      }
+
+      if (y && m && d) {
+        const mInt = parseInt(m, 10);
+        const dInt = parseInt(d, 10);
+        const monthNamesShort = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+        const monthNamesFull = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+        const mShort = monthNamesShort[mInt - 1] || "";
+        const mFull = monthNamesFull[mInt - 1] || "";
+
+        variants.push(
+          `${y}-${m}-${d}`,
+          `${y}-${mInt}-${dInt}`,
+          `${m}/${d}/${y}`,
+          `${mInt}/${dInt}/${y}`,
+          `${m}/${d}`,
+          `${mInt}/${dInt}`,
+          `${m}-${d}-${y}`,
+          `${mInt}-${dInt}-${y}`,
+          `${d}.${m}.${y}`,
+          `${dInt}.${mInt}.${y}`,
+          `${d}-${m}-${y}`,
+          `${d}/${m}/${y}`,
+          `${y}/${m}/${d}`,
+          `${y}${m}${d}`,
+          `${mShort} ${dInt}`,
+          `${mShort} ${d}`,
+          `${mShort} ${dInt}, ${y}`,
+          `${mShort} ${dInt} ${y}`,
+          `${mFull} ${dInt}`,
+          `${mFull} ${dInt}, ${y}`,
+          `${mFull} ${dInt} ${y}`
+        );
+      }
+      return variants;
+    },
+
     _formatExceptionRow(row) {
       const amazonAmount = Number(row.amazonAmount) || 0;
       const s4Amount = Number(row.s4Amount) || 0;
@@ -384,6 +567,8 @@ sap.ui.define([
         categoryState = "Warning";
       } else if (category === "MISSING_ORDER" || category === "MISSING_REFUND") {
         categoryState = "Error";
+      } else if (category === "MATCHED") {
+        categoryState = "Success";
       }
 
       let statusFormatted = rawStatus || "—";
@@ -399,6 +584,12 @@ sap.ui.define([
         statusState = "Warning";
       }
 
+      const dateSearchVariants = [
+        ...this._buildDateVariants(postedDatePst),
+        ...this._buildDateVariants(row.postedDate),
+        ...this._buildDateVariants(row.s4DocumentDate)
+      ].join(" ");
+
       return {
         ...row,
         transactionType: type,
@@ -410,6 +601,7 @@ sap.ui.define([
         s4DocumentDate: row.s4DocumentDate || "",
         postedDatePst,
         postedDate: postedDatePst || row.postedDate || "",
+        dateSearchVariants,
         amazonAmountDisplay: this._amountFormat.format(amazonAmount),
         s4AmountDisplay: this._amountFormat.format(s4Amount),
         categoryState,
@@ -418,6 +610,24 @@ sap.ui.define([
     },
 
     onColFilterChange() {
+      this._applyCategoryFilter();
+    },
+
+    onColFilterS4DocDateChange(event) {
+      const model = this.getView().getModel("exceptions");
+      if (!model) return;
+
+      const dateValue = event.getParameter("value") || "";
+      const valid = event.getParameter("valid");
+
+      if (valid !== false) {
+        model.setProperty("/colFilter_s4DocumentDate", dateValue);
+      } else {
+        const raw = (event.getSource() && typeof event.getSource().getValue === "function")
+          ? event.getSource().getValue()
+          : "";
+        model.setProperty("/colFilter_s4DocumentDate", raw);
+      }
       this._applyCategoryFilter();
     },
 
@@ -439,7 +649,19 @@ sap.ui.define([
     },
 
     onSearchExceptions(event) {
-      const query = (event.getParameter("query") || event.getParameter("newValue") || "").trim().toLowerCase();
+      const isClear = !!event.getParameter("clearButtonPressed");
+      let query = "";
+      if (!isClear) {
+        const qParam = event.getParameter("query");
+        const vParam = event.getParameter("newValue");
+        query = (qParam !== undefined ? qParam : (vParam !== undefined ? vParam : "")).trim().toLowerCase();
+      }
+
+      const searchField = event.getSource();
+      if (isClear && searchField && typeof searchField.setValue === "function") {
+        searchField.setValue("");
+      }
+
       const model = this.getView().getModel("exceptions");
       if (model) {
         model.setProperty("/searchQuery", query);
@@ -457,6 +679,10 @@ sap.ui.define([
       switch (key) {
         case "query":
           model.setProperty("/searchQuery", "");
+          const searchField = this.byId("dashboardGlobalSearch");
+          if (searchField && typeof searchField.setValue === "function") {
+            searchField.setValue("");
+          }
           break;
         case "category":
           model.setProperty("/colFilter_category", "ALL");
@@ -475,10 +701,10 @@ sap.ui.define([
           model.setProperty("/colFilter_postedDate", "");
           break;
         case "finEventGroup":
-          model.setProperty("/colFilter_finEventGroup", "");
+          model.setProperty("/colFilter_finEventGroup", "ALL");
           break;
         case "settlement":
-          model.setProperty("/colFilter_settlement", "");
+          model.setProperty("/colFilter_settlement", "ALL");
           break;
         case "amazonAmount":
           model.setProperty("/colFilter_amazonAmount", "");
@@ -491,6 +717,10 @@ sap.ui.define([
           break;
         case "s4DocumentDate":
           model.setProperty("/colFilter_s4DocumentDate", "");
+          const df = this.byId("colFilter_s4DocumentDate");
+          if (df && typeof df.setValue === "function") {
+            df.setValue("");
+          }
           break;
         case "status":
           model.setProperty("/colFilter_status", "ALL");
@@ -508,8 +738,8 @@ sap.ui.define([
       const colOrderId = (model.getProperty("/colFilter_orderId") || "").trim().toLowerCase();
       const colDocId = (model.getProperty("/colFilter_documentId") || "").trim().toLowerCase();
       const colPostedDate = (model.getProperty("/colFilter_postedDate") || "").trim().toLowerCase();
-      const colFinEventGroup = (model.getProperty("/colFilter_finEventGroup") || "").trim().toLowerCase();
-      const colSettlement = (model.getProperty("/colFilter_settlement") || "").trim().toLowerCase();
+      const colFinEventGroup = model.getProperty("/colFilter_finEventGroup") || "ALL";
+      const colSettlement = model.getProperty("/colFilter_settlement") || "ALL";
       const colAmzAmount = (model.getProperty("/colFilter_amazonAmount") || "").trim();
       const colS4Amount = (model.getProperty("/colFilter_s4Amount") || "").trim();
       const colS4Doc = (model.getProperty("/colFilter_s4Document") || "").trim().toLowerCase();
@@ -522,7 +752,11 @@ sap.ui.define([
 
       // 1. Column Category filter
       if (colCat !== "ALL") {
-        visible = visible.filter((row) => row.category === colCat);
+        if (colCat === "EXCEPTIONS_ONLY") {
+          visible = visible.filter((row) => row.category !== "MATCHED");
+        } else {
+          visible = visible.filter((row) => row.category === colCat);
+        }
       }
 
       // 2. Column Type filter
@@ -553,33 +787,75 @@ sap.ui.define([
         );
       }
 
-      // 4b. Column FinEVENTGroup filter
-      if (colFinEventGroup) {
+      // 4b. Column Fin Event Group dropdown filter
+      if (colFinEventGroup !== "ALL") {
         visible = visible.filter((row) =>
-          String(row.finEventGroup || "").toLowerCase().includes(colFinEventGroup)
+          String(row.finEventGroup || "").trim() === colFinEventGroup
         );
       }
 
-      // 4c. Column Settlement filter
-      if (colSettlement) {
+      // 4c. Column Settlement dropdown filter
+      if (colSettlement !== "ALL") {
         visible = visible.filter((row) =>
-          String(row.settlement || "").toLowerCase().includes(colSettlement)
+          String(row.settlement || "").trim() === colSettlement
         );
       }
 
-      // 5. Column Amazon Amount filter (minimum amount)
+      // 5. Column Amazon Amount filter (supports exact like 2.94, partial, or operators >=, >, <=, <)
       if (colAmzAmount) {
-        const num = parseFloat(colAmzAmount.replace(/[^0-9.-]+/g, ""));
-        if (!isNaN(num)) {
-          visible = visible.filter((row) => Number(row.amazonAmount) >= num);
+        const raw = colAmzAmount.trim();
+        if (raw.startsWith(">=")) {
+          const n = parseFloat(raw.slice(2).replace(/[^0-9.-]+/g, ""));
+          if (!isNaN(n)) visible = visible.filter((row) => Number(row.amazonAmount) >= n);
+        } else if (raw.startsWith(">")) {
+          const n = parseFloat(raw.slice(1).replace(/[^0-9.-]+/g, ""));
+          if (!isNaN(n)) visible = visible.filter((row) => Number(row.amazonAmount) > n);
+        } else if (raw.startsWith("<=")) {
+          const n = parseFloat(raw.slice(2).replace(/[^0-9.-]+/g, ""));
+          if (!isNaN(n)) visible = visible.filter((row) => Number(row.amazonAmount) <= n);
+        } else if (raw.startsWith("<")) {
+          const n = parseFloat(raw.slice(1).replace(/[^0-9.-]+/g, ""));
+          if (!isNaN(n)) visible = visible.filter((row) => Number(row.amazonAmount) < n);
+        } else {
+          const clean = raw.replace(/[$ ]/g, "").toLowerCase();
+          const n = parseFloat(clean);
+          visible = visible.filter((row) => {
+            const val = Number(row.amazonAmount) || 0;
+            if (!isNaN(n) && (Math.abs(val - n) < 0.01 || Math.abs(Math.abs(val) - Math.abs(n)) < 0.01)) {
+              return true;
+            }
+            return String(val).toLowerCase().includes(clean) ||
+                   String(row.amazonAmountDisplay || "").toLowerCase().includes(clean);
+          });
         }
       }
 
-      // 6. Column S/4 Amount filter (minimum amount)
+      // 6. Column S/4 Amount filter (supports exact like 2.94, partial, or operators >=, >, <=, <)
       if (colS4Amount) {
-        const num = parseFloat(colS4Amount.replace(/[^0-9.-]+/g, ""));
-        if (!isNaN(num)) {
-          visible = visible.filter((row) => Number(row.s4Amount) >= num);
+        const raw = colS4Amount.trim();
+        if (raw.startsWith(">=")) {
+          const n = parseFloat(raw.slice(2).replace(/[^0-9.-]+/g, ""));
+          if (!isNaN(n)) visible = visible.filter((row) => Number(row.s4Amount) >= n);
+        } else if (raw.startsWith(">")) {
+          const n = parseFloat(raw.slice(1).replace(/[^0-9.-]+/g, ""));
+          if (!isNaN(n)) visible = visible.filter((row) => Number(row.s4Amount) > n);
+        } else if (raw.startsWith("<=")) {
+          const n = parseFloat(raw.slice(2).replace(/[^0-9.-]+/g, ""));
+          if (!isNaN(n)) visible = visible.filter((row) => Number(row.s4Amount) <= n);
+        } else if (raw.startsWith("<")) {
+          const n = parseFloat(raw.slice(1).replace(/[^0-9.-]+/g, ""));
+          if (!isNaN(n)) visible = visible.filter((row) => Number(row.s4Amount) < n);
+        } else {
+          const clean = raw.replace(/[$ ]/g, "").toLowerCase();
+          const n = parseFloat(clean);
+          visible = visible.filter((row) => {
+            const val = Number(row.s4Amount) || 0;
+            if (!isNaN(n) && (Math.abs(val - n) < 0.01 || Math.abs(Math.abs(val) - Math.abs(n)) < 0.01)) {
+              return true;
+            }
+            return String(val).toLowerCase().includes(clean) ||
+                   String(row.s4AmountDisplay || "").toLowerCase().includes(clean);
+          });
         }
       }
 
@@ -592,9 +868,12 @@ sap.ui.define([
 
       // 7b. Column SAP Document Date filter
       if (colS4DocDate) {
-        visible = visible.filter((row) =>
-          String(row.s4DocumentDate || "").toLowerCase().includes(colS4DocDate)
-        );
+        visible = visible.filter((row) => {
+          const docDateStr = String(row.s4DocumentDate || "").toLowerCase();
+          if (docDateStr.includes(colS4DocDate)) return true;
+          const variants = this._buildDateVariants(row.s4DocumentDate);
+          return variants.some((v) => v === colS4DocDate || v.includes(colS4DocDate));
+        });
       }
 
       // 8. Column Status filter
@@ -605,22 +884,69 @@ sap.ui.define([
         });
       }
 
-      // 9. Global Search Query
+      // 9. Global Search Query (Searches across ALL column values, dates in any format, and fields)
       if (query) {
-        visible = visible.filter((row) =>
-          String(row.orderId || "").toLowerCase().includes(query) ||
-          String(row.documentId || "").toLowerCase().includes(query) ||
-          String(row.postedDatePst || row.postedDate || "").toLowerCase().includes(query) ||
-          String(row.finEventGroup || "").toLowerCase().includes(query) ||
-          String(row.settlement || "").toLowerCase().includes(query) ||
-          String(row.s4Document || "").toLowerCase().includes(query) ||
-          String(row.s4DocumentDate || "").toLowerCase().includes(query) ||
-          String(row.categoryLabel || "").toLowerCase().includes(query) ||
-          String(row.transactionStatus || "").toLowerCase().includes(query) ||
-          String(row.transactionStatus || "").toLowerCase().replace(/_/g, " ").includes(query) ||
-          String(row.transactionType || "").toLowerCase().includes(query) ||
-          String(row.transactionId || "").toLowerCase().includes(query)
-        );
+        const queryClean = query.replace(/[$ ,]/g, "").toLowerCase();
+        // Only treat as numeric amount query if queryClean is strictly a numeric literal (not a date with dashes/slashes)
+        const isNumericQuery = /^[+-]?\d+(?:\.\d+)?$/.test(queryClean);
+        const queryNum = isNumericQuery ? parseFloat(queryClean) : NaN;
+        const hasNum = !isNaN(queryNum);
+
+        visible = visible.filter((row) => {
+          // 1. Date match across all representations (YYYY-MM-DD, MM/DD/YYYY, DD.MM.YYYY, Month Day, timestamps, etc.)
+          if (row.dateSearchVariants && row.dateSearchVariants.includes(query)) {
+            return true;
+          }
+
+          // 2. Text match across all visible columns & attributes
+          const textMatch =
+            String(row.orderId || "").toLowerCase().includes(query) ||
+            String(row.documentId || "").toLowerCase().includes(query) ||
+            String(row.amazonDocument || "").toLowerCase().includes(query) ||
+            String(row.postedDatePst || "").toLowerCase().includes(query) ||
+            String(row.postedDate || "").toLowerCase().includes(query) ||
+            String(row.finEventGroup || "").toLowerCase().includes(query) ||
+            String(row.financialEventGroupId || "").toLowerCase().includes(query) ||
+            String(row.settlement || "").toLowerCase().includes(query) ||
+            String(row.settlementId || "").toLowerCase().includes(query) ||
+            String(row.s4Document || "").toLowerCase().includes(query) ||
+            String(row.s4DocumentDate || "").toLowerCase().includes(query) ||
+            String(row.categoryLabel || "").toLowerCase().includes(query) ||
+            String(row.category || "").toLowerCase().includes(query) ||
+            String(row.category || "").toLowerCase().replace(/_/g, " ").includes(query) ||
+            String(row.transactionType || "").toLowerCase().includes(query) ||
+            String(row.transactionStatus || "").toLowerCase().includes(query) ||
+            String(row.transactionStatus || "").toLowerCase().replace(/_/g, " ").includes(query) ||
+            String(row.transactionStatusKey || "").toLowerCase().includes(query) ||
+            String(row.currency || "").toLowerCase().includes(query) ||
+            String(row.transactionId || "").toLowerCase().includes(query) ||
+            String(row.amazonAmountDisplay || "").toLowerCase().includes(query) ||
+            String(row.s4AmountDisplay || "").toLowerCase().includes(query);
+
+          if (textMatch) return true;
+
+          // 3. Numeric and amount matches (Amazon Amount & S/4 Amount)
+          if (isNumericQuery) {
+            const amzVal = Number(row.amazonAmount) || 0;
+            const s4Val = Number(row.s4Amount) || 0;
+
+            if (String(amzVal).toLowerCase().includes(queryClean) ||
+                String(s4Val).toLowerCase().includes(queryClean)) {
+              return true;
+            }
+
+            if (hasNum) {
+              if (Math.abs(amzVal - queryNum) < 0.01 || Math.abs(Math.abs(amzVal) - Math.abs(queryNum)) < 0.01) {
+                return true;
+              }
+              if (Math.abs(s4Val - queryNum) < 0.01 || Math.abs(Math.abs(s4Val) - Math.abs(queryNum)) < 0.01) {
+                return true;
+              }
+            }
+          }
+
+          return false;
+        });
       }
 
       // 10. Active filter indicators and chips
@@ -629,8 +955,8 @@ sap.ui.define([
       const hasOrderIdFilter = !!colOrderId;
       const hasDocIdFilter = !!colDocId;
       const hasPostedDateFilter = !!colPostedDate;
-      const hasFinEventGroupFilter = !!colFinEventGroup;
-      const hasSettlementFilter = !!colSettlement;
+      const hasFinEventGroupFilter = colFinEventGroup !== "ALL" && !!colFinEventGroup;
+      const hasSettlementFilter = colSettlement !== "ALL" && !!colSettlement;
       const hasAmzAmountFilter = !!colAmzAmount;
       const hasS4AmountFilter = !!colS4Amount;
       const hasS4DocFilter = !!colS4Doc;
@@ -660,7 +986,8 @@ sap.ui.define([
       model.setProperty("/activeFilterCount", totalActiveFilterCount);
       model.setProperty("/filterButtonText", colFilterCount > 0 ? `Filters (${colFilterCount})` : "Filters");
 
-      // Active state flags for the 5 KPI chips
+      // Active state flags for the KPI chips
+      model.setProperty("/isMatchedActive", colCat === "MATCHED");
       model.setProperty("/isMismatchActive", colCat === "AMOUNT_MISMATCH");
       model.setProperty("/isMissingOrderActive", colCat === "MISSING_ORDER");
       model.setProperty("/isMissingRefundActive", colCat === "MISSING_REFUND");
@@ -674,6 +1001,8 @@ sap.ui.define([
       }
       if (hasCatFilter) {
         const catLabels = {
+          EXCEPTIONS_ONLY: "Exceptions Only",
+          MATCHED: "Matched",
           AMOUNT_MISMATCH: "Amount Mismatch",
           MISSING_ORDER: "Missing Order",
           MISSING_REFUND: "Missing Refund",
@@ -695,19 +1024,19 @@ sap.ui.define([
         activeChips.push({ filterKey: "postedDate", label: `Posted Date: ${colPostedDate}` });
       }
       if (hasFinEventGroupFilter) {
-        activeChips.push({ filterKey: "finEventGroup", label: `FinEVENTGroup: ${colFinEventGroup}` });
+        activeChips.push({ filterKey: "finEventGroup", label: `Fin Event Group: ${colFinEventGroup}` });
       }
       if (hasSettlementFilter) {
         activeChips.push({ filterKey: "settlement", label: `Settlement: ${colSettlement}` });
       }
       if (hasAmzAmountFilter) {
-        activeChips.push({ filterKey: "amazonAmount", label: `Min Amazon: $${colAmzAmount}` });
+        activeChips.push({ filterKey: "amazonAmount", label: `Amazon Amt: ${colAmzAmount}` });
       }
       if (hasS4AmountFilter) {
-        activeChips.push({ filterKey: "s4Amount", label: `Min S/4: $${colS4Amount}` });
+        activeChips.push({ filterKey: "s4Amount", label: `SAP Amt: ${colS4Amount}` });
       }
       if (hasS4DocFilter) {
-        activeChips.push({ filterKey: "s4Document", label: `S/4 Doc: ${colS4Doc}` });
+        activeChips.push({ filterKey: "s4Document", label: `SAP SD Doc: ${colS4Doc}` });
       }
       if (hasS4DocDateFilter) {
         activeChips.push({ filterKey: "s4DocumentDate", label: `SAP Doc Date: ${colS4DocDate}` });
@@ -759,27 +1088,36 @@ sap.ui.define([
       // 12. Calculate Subtotal Amounts for visible rows
       let subtotalAmz = 0;
       let subtotalS4 = 0;
+      let totalDiff = 0;
       visible.forEach((r) => {
-        subtotalAmz += Number(r.amazonAmount) || 0;
-        subtotalS4 += Number(r.s4Amount) || 0;
+        const amz = Number(r.amazonAmount) || 0;
+        const s4 = Number(r.s4Amount) || 0;
+        subtotalAmz += amz;
+        subtotalS4 += s4;
+
+        const isRefund = String(r.transactionType || "").toUpperCase() === "REFUND";
+        // For refunds: Amazon amount is negative in the feed while S/4 is positive, so addition nets them out
+        const rowDiff = isRefund ? (amz + s4) : (amz - s4);
+        totalDiff += rowDiff;
       });
-      const diff = subtotalAmz - subtotalS4;
+
+      const isVarianceZero = Math.abs(totalDiff) < 0.005;
+      const diff = isVarianceZero ? 0 : totalDiff;
 
       model.setProperty("/subtotalAmazonAmount", subtotalAmz);
       model.setProperty("/subtotalAmazonAmountDisplay", `${this._amountFormat.format(subtotalAmz)} USD`);
       model.setProperty("/subtotalAmazonBadge", `Amazon: ${this._amountFormat.format(subtotalAmz)} USD`);
       model.setProperty("/subtotalS4Amount", subtotalS4);
       model.setProperty("/subtotalS4AmountDisplay", `${this._amountFormat.format(subtotalS4)} USD`);
-      model.setProperty("/subtotalSapBadge", `S/4: ${this._amountFormat.format(subtotalS4)} USD`);
+      model.setProperty("/subtotalSapBadge", `SAP: ${this._amountFormat.format(subtotalS4)} USD`);
       model.setProperty("/subtotalDiff", diff);
-      model.setProperty(
-        "/subtotalDiffDisplay",
-        `${diff >= 0 ? "+" : ""}${this._amountFormat.format(diff)} USD`
-      );
-      model.setProperty(
-        "/subtotalDiffBadge",
-        `Variance: ${diff >= 0 ? "+" : ""}${this._amountFormat.format(diff)} USD`
-      );
+      model.setProperty("/isVarianceZero", isVarianceZero);
+      model.setProperty("/isVarianceNonZero", !isVarianceZero);
+
+      const diffSign = diff > 0 ? "+" : "";
+      const diffFormatted = `${diffSign}${this._amountFormat.format(diff)} USD`;
+      model.setProperty("/subtotalDiffDisplay", diffFormatted);
+      model.setProperty("/subtotalDiffBadge", `Variance: ${diffFormatted}`);
 
       model.setProperty("/visibleItems", visible);
       model.setProperty("/hasVisibleRows", visible.length > 0);
@@ -811,11 +1149,11 @@ sap.ui.define([
         orderId: "Order ID",
         documentId: "Amazon Document",
         postedDate: "Posted Date (PST)",
-        finEventGroup: "FinEVENTGroup",
+        finEventGroup: "Fin Event Group",
         settlement: "Settlement",
         amazonAmount: "Amazon Amount",
-        s4Amount: "S/4 Amount",
-        s4Document: "S/4 Document",
+        s4Amount: "SAP Amount",
+        s4Document: "SAP SD Document",
         s4DocumentDate: "SAP Document Date",
         transactionStatus: "Status"
       };
@@ -891,7 +1229,7 @@ sap.ui.define([
       model.setProperty("/sortOrder", "desc");
       this._updateSortIcons(model, "s4Amount", "desc");
       this._applyCategoryFilter();
-      MessageToast.show("Sorted: S/4 Amount (High → Low)");
+      MessageToast.show("Sorted: SAP Amount (High → Low)");
     },
 
     onSortOrderIdAsc() {
@@ -923,14 +1261,22 @@ sap.ui.define([
       model.setProperty("/colFilter_orderId", "");
       model.setProperty("/colFilter_documentId", "");
       model.setProperty("/colFilter_postedDate", "");
-      model.setProperty("/colFilter_finEventGroup", "");
-      model.setProperty("/colFilter_settlement", "");
+      model.setProperty("/colFilter_finEventGroup", "ALL");
+      model.setProperty("/colFilter_settlement", "ALL");
       model.setProperty("/colFilter_amazonAmount", "");
       model.setProperty("/colFilter_s4Amount", "");
       model.setProperty("/colFilter_s4Document", "");
       model.setProperty("/colFilter_s4DocumentDate", "");
+      const dateFilter = this.byId("colFilter_s4DocumentDate");
+      if (dateFilter && typeof dateFilter.setValue === "function") {
+        dateFilter.setValue("");
+      }
       model.setProperty("/colFilter_status", "ALL");
       model.setProperty("/searchQuery", "");
+      const searchField = this.byId("dashboardGlobalSearch");
+      if (searchField && typeof searchField.setValue === "function") {
+        searchField.setValue("");
+      }
       model.setProperty("/sortField", "");
       model.setProperty("/sortOrder", "asc");
       this._updateSortIcons(model, "", "asc");
@@ -951,12 +1297,12 @@ sap.ui.define([
         "Type": row.transactionType || "",
         "Order ID": row.orderId || "",
         "Amazon Document": row.documentId || "",
-        "FinEVENTGroup": row.finEventGroup || "",
+        "Fin Event Group": row.finEventGroup || "",
         "Settlement": row.settlement || "",
         "Amazon Amount": row.amazonAmount !== null && row.amazonAmount !== undefined ? Number(row.amazonAmount) : null,
-        "S/4 Amount": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
+        "SAP Amount": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
         "Currency": row.currency || "USD",
-        "S/4 Document": row.s4Document || "",
+        "SAP SD Document": row.s4Document || "",
         "SAP Document Date": row.s4DocumentDate || "",
         "Status": row.transactionStatus || "",
         "Posted Date (PST)": this._formatPostedDatePst(row.postedDate),
@@ -1023,12 +1369,12 @@ sap.ui.define([
         "Type": row.transactionType || "",
         "Order ID": row.orderId || "",
         "Amazon Document": row.documentId || "",
-        "FinEVENTGroup": row.finEventGroup || "",
+        "Fin Event Group": row.finEventGroup || "",
         "Settlement": row.settlement || "",
         "Amazon Amount": row.amazonAmount !== null && row.amazonAmount !== undefined ? Number(row.amazonAmount) : null,
-        "S/4 Amount": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
+        "SAP Amount": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
         "Currency": row.currency || "USD",
-        "S/4 Document": row.s4Document || "",
+        "SAP SD Document": row.s4Document || "",
         "SAP Document Date": row.s4DocumentDate || "",
         "Status": row.transactionStatus || "",
         "Posted Date (PST)": this._formatPostedDatePst(row.postedDate),
@@ -1068,12 +1414,12 @@ sap.ui.define([
         "Type": row.transactionType || "",
         "Order ID": row.orderId || "",
         "Amazon Document": row.documentId || "",
-        "FinEVENTGroup": row.finEventGroup || "",
+        "Fin Event Group": row.finEventGroup || "",
         "Settlement": row.settlement || "",
         "Amazon Amount": row.amazonAmount !== null && row.amazonAmount !== undefined ? Number(row.amazonAmount) : null,
-        "S/4 Amount": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
+        "SAP Amount": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
         "Currency": row.currency || "USD",
-        "S/4 Document": row.s4Document || "",
+        "SAP SD Document": row.s4Document || "",
         "SAP Document Date": row.s4DocumentDate || "",
         "Status": row.transactionStatus || "",
         "Posted Date (PST)": this._formatPostedDatePst(row.postedDate),
@@ -1146,27 +1492,32 @@ sap.ui.define([
     _fallbackSpreadsheetExport(kpiRows, exItems, fileName) {
       const combined = [
         ...kpiRows.map((r) => ({
-          reportSection: r.Section,
-          categoryGroup: r.Group,
-          metricOrDesc: r.Metric,
-          count: r.Count,
-          kpiAmount: r.Amount,
-          currency: r.Currency,
-          details: r["Selection Criteria / Rule"]
+          reportSection: r.section || r.Section || "",
+          categoryGroup: r.group || r.Group || "",
+          metricOrDesc: r.metric || r.Metric || "",
+          count: r.count ?? r.Count ?? 0,
+          kpiAmount: r.amount ?? r.Amount ?? 0,
+          amazonAmount: r.amazonAmount !== undefined && r.amazonAmount !== null ? r.amazonAmount : null,
+          s4Amount: r.sapAmount !== undefined && r.sapAmount !== null ? r.sapAmount : (r.s4Amount !== undefined && r.s4Amount !== null ? r.s4Amount : null),
+          difference: r.difference !== undefined && r.difference !== null ? r.difference : null,
+          currency: r.currency || r.Currency || "USD",
+          details: r.criteria || r["Selection Criteria / Rule"] || ""
         })),
         ...exItems.map((e) => ({
           reportSection: "Exceptions",
           categoryGroup: e.Category,
           metricOrDesc: `Order ${e["Order ID"] || e["Amazon Document"] || ""}`,
           count: 1,
+          kpiAmount: e["Amazon Amount"],
           amazonAmount: e["Amazon Amount"],
-          s4Amount: e["S/4 Amount"],
+          s4Amount: e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"],
+          difference: (e["Amazon Amount"] !== null && (e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"]) !== null) ? Number((e["Amazon Amount"] - (e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"])).toFixed(2)) : null,
           currency: e.Currency,
           orderId: e["Order ID"],
           documentId: e["Amazon Document"],
           finEventGroup: e.FinEVENTGroup || e["FinEVENTGroup"] || "",
           settlement: e.Settlement || e["Settlement"] || "",
-          s4Document: e["S/4 Document"],
+          s4Document: e["SAP SD Document"] !== undefined ? e["SAP SD Document"] : e["S/4 Document"],
           s4DocumentDate: e["SAP Document Date"] || "",
           status: e.Status,
           postedDate: e["Posted Date (PST)"] || e.postedDate || "",
@@ -1205,13 +1556,16 @@ sap.ui.define([
               context: { sheetName: "Dashboard summary" }
             },
             dataSource: rows.map((r) => ({
-              section: r.Section,
-              group: r.Group,
-              metric: r.Metric,
-              count: r.Count,
-              amount: r.Amount,
-              currency: r.Currency,
-              criteria: r["Selection Criteria / Rule"]
+              section: r.section || r.Section || "",
+              group: r.group || r.Group || "",
+              metric: r.metric || r.Metric || "",
+              count: r.count ?? r.Count ?? 0,
+              amount: r.amount ?? r.Amount ?? 0,
+              amazonAmount: r.amazonAmount !== undefined && r.amazonAmount !== null ? r.amazonAmount : null,
+              sapAmount: r.sapAmount !== undefined && r.sapAmount !== null ? r.sapAmount : (r.s4Amount !== undefined && r.s4Amount !== null ? r.s4Amount : null),
+              difference: r.difference !== undefined && r.difference !== null ? r.difference : null,
+              currency: r.currency || r.Currency || "USD",
+              criteria: r.criteria || r["Selection Criteria / Rule"] || ""
             })),
             fileName,
             worker: false
@@ -1255,133 +1609,336 @@ sap.ui.define([
 
     _buildKpiSummaryRows(kpi) {
       if (!kpi) return [];
-      const getSlice = (prop) => kpi.getProperty(prop) || { count: 0, totalAmount: 0, currency: "USD" };
+      const getSlice = (prop) => {
+        const slice = kpi.getProperty(prop) || {};
+        const count = Number(slice.count) || 0;
+        const totalAmount = Number(slice.totalAmount) || 0;
+        const amazonAmount = slice.amazonAmount !== undefined && slice.amazonAmount !== null
+          ? Number(slice.amazonAmount)
+          : (slice.totalAmount && !slice.s4Amount ? Number(slice.totalAmount) : 0);
+        const s4Amount = slice.s4Amount !== undefined && slice.s4Amount !== null
+          ? Number(slice.s4Amount)
+          : 0;
+        const difference = slice.difference !== undefined && slice.difference !== null
+          ? Number(slice.difference)
+          : Number((amazonAmount - s4Amount).toFixed(2));
+        return {
+          count,
+          totalAmount,
+          amazonAmount,
+          s4Amount,
+          difference,
+          currency: slice.currency || "USD"
+        };
+      };
+
+      // 1. Shipment KBIs slices
+      const releasedShipment = getSlice("/releasedShipment");
+      const deferredShipment = getSlice("/deferredShipment");
+      const deferredReleasedShipment = getSlice("/deferredReleasedShipment");
+      const allOrders = getSlice("/allOrders");
+      const completedOrders = getSlice("/completedOrders");
+      const openOrders = getSlice("/openOrders");
+      const blockedOrderCount = kpi.getProperty("/blockedOrderCount");
+      const deliveryBlockedSlice = getSlice("/deliveryBlocked");
+      const deliveryBlocked = {
+        count: deliveryBlockedSlice.count || (blockedOrderCount !== undefined ? Number(blockedOrderCount) || 0 : 0),
+        totalAmount: deliveryBlockedSlice.totalAmount,
+        amazonAmount: null,
+        s4Amount: deliveryBlockedSlice.s4Amount || deliveryBlockedSlice.totalAmount,
+        difference: null,
+        currency: deliveryBlockedSlice.currency || "USD"
+      };
+      const soMismatch = getSlice("/salesOrderAmountMismatch");
+      const missingSalesOrder = getSlice("/missingSalesOrder");
+
+      // 2. Refund KBIs slices
+      const releasedRefund = getSlice("/releasedRefund");
+      const deferredRefund = getSlice("/deferredRefund");
+      const deferredReleasedRefund = getSlice("/deferredReleasedRefund");
+      const allCreditMemos = getSlice("/allCreditMemos");
+      const completedCreditMemos = getSlice("/completedCreditMemos");
+      const openCreditMemos = getSlice("/openCreditMemos");
+      const blockedRefundCount = kpi.getProperty("/blockedRefundCount");
+      const billingBlockedSlice = getSlice("/billingBlocked");
+      const billingBlocked = {
+        count: billingBlockedSlice.count || (blockedRefundCount !== undefined ? Number(blockedRefundCount) || 0 : 0),
+        totalAmount: billingBlockedSlice.totalAmount,
+        amazonAmount: null,
+        s4Amount: billingBlockedSlice.s4Amount || billingBlockedSlice.totalAmount,
+        difference: null,
+        currency: billingBlockedSlice.currency || "USD"
+      };
+      const cmMismatch = getSlice("/creditMemoAmountMismatch");
+      const missingCreditMemo = getSlice("/missingCreditMemo");
+
+      // 3. Payment DG KBIs slices
+      const allDg = kpi.getProperty("/allDgDocuments") ? getSlice("/allDgDocuments") : getSlice("/allDg");
+      const clearedDg = kpi.getProperty("/clearedDgDocuments") ? getSlice("/clearedDgDocuments") : getSlice("/clearedDg");
+      const openDg = kpi.getProperty("/openDgDocuments") ? getSlice("/openDgDocuments") : getSlice("/openDg");
 
       return [
-        // Shipment KBIs
+        // ==========================================
+        // 1. Shipment KBIs
+        // ==========================================
         {
           section: "Shipment KBIs",
           group: "Amazon",
           metric: "1. Released Shipment",
-          count: getSlice("/releasedShipment").count,
-          amount: getSlice("/releasedShipment").totalAmount,
-          currency: getSlice("/releasedShipment").currency || "USD",
+          count: releasedShipment.count,
+          amount: releasedShipment.totalAmount,
+          amazonAmount: releasedShipment.amazonAmount || releasedShipment.totalAmount,
+          sapAmount: null,
+          difference: null,
+          currency: releasedShipment.currency || "USD",
           criteria: "TransactionType = 'Shipment' AND TransactionStatus = 'RELEASED'"
         },
         {
           section: "Shipment KBIs",
           group: "Amazon",
           metric: "2. Deferred Shipment",
-          count: getSlice("/deferredShipment").count,
-          amount: getSlice("/deferredShipment").totalAmount,
-          currency: getSlice("/deferredShipment").currency || "USD",
+          count: deferredShipment.count,
+          amount: deferredShipment.totalAmount,
+          amazonAmount: deferredShipment.amazonAmount || deferredShipment.totalAmount,
+          sapAmount: null,
+          difference: null,
+          currency: deferredShipment.currency || "USD",
           criteria: "TransactionType = 'Shipment' AND TransactionStatus = 'DEFERRED'"
         },
         {
           section: "Shipment KBIs",
-          group: "S/4 Exception",
-          metric: "3. Sales Order Amount Mismatch",
-          count: getSlice("/salesOrderAmountMismatch").count,
-          amount: getSlice("/salesOrderAmountMismatch").totalAmount,
-          currency: getSlice("/salesOrderAmountMismatch").currency || "USD",
-          criteria: "Shipment found in S/4 but Amazon totalAmount != S/4 TotalNetAmount"
+          group: "Amazon",
+          metric: "3. Deferred Released Shipment",
+          count: deferredReleasedShipment.count,
+          amount: deferredReleasedShipment.totalAmount,
+          amazonAmount: deferredReleasedShipment.amazonAmount || deferredReleasedShipment.totalAmount,
+          sapAmount: null,
+          difference: null,
+          currency: deferredReleasedShipment.currency || "USD",
+          criteria: "TransactionType = 'Shipment' AND TransactionStatus = 'DEFERRED_RELEASED'"
+        },
+        {
+          section: "Shipment KBIs",
+          group: "SAP",
+          metric: "4. Total Sales Orders",
+          count: allOrders.count,
+          amount: allOrders.totalAmount,
+          amazonAmount: null,
+          sapAmount: allOrders.s4Amount || allOrders.totalAmount,
+          difference: null,
+          currency: allOrders.currency || "USD",
+          criteria: "All matching Amazon sales orders in S/4HANA (PurchaseOrderByCustomer)"
+        },
+        {
+          section: "Shipment KBIs",
+          group: "SAP",
+          metric: "5. Completed Sales Orders",
+          count: completedOrders.count,
+          amount: completedOrders.totalAmount,
+          amazonAmount: null,
+          sapAmount: completedOrders.s4Amount || completedOrders.totalAmount,
+          difference: null,
+          currency: completedOrders.currency || "USD",
+          criteria: "OverallSDProcessStatus = 'C' (Completed sales orders)"
+        },
+        {
+          section: "Shipment KBIs",
+          group: "SAP",
+          metric: "6. Open Sales Orders",
+          count: openOrders.count,
+          amount: openOrders.totalAmount,
+          amazonAmount: null,
+          sapAmount: openOrders.s4Amount || openOrders.totalAmount,
+          difference: null,
+          currency: openOrders.currency || "USD",
+          criteria: "OverallSDProcessStatus = 'A' (Open sales orders)"
         },
         {
           section: "Shipment KBIs",
           group: "S/4 Exception",
-          metric: "4. Missing Sales Order",
-          count: getSlice("/missingSalesOrder").count,
-          amount: getSlice("/missingSalesOrder").totalAmount,
-          currency: getSlice("/missingSalesOrder").currency || "USD",
+          metric: "7. Blocked Sales Order (62)",
+          count: deliveryBlocked.count,
+          amount: deliveryBlocked.totalAmount,
+          amazonAmount: null,
+          sapAmount: deliveryBlocked.s4Amount || deliveryBlocked.totalAmount,
+          difference: null,
+          currency: deliveryBlocked.currency || "USD",
+          criteria: "Sales order has delivery block reason 62 (DeliveryBlockReason = '62')"
+        },
+        {
+          section: "Shipment KBIs",
+          group: "S/4 Exception",
+          metric: "8. Sales Order Amount Mismatch",
+          count: soMismatch.count,
+          amount: soMismatch.difference !== 0 ? Math.abs(soMismatch.difference) : soMismatch.totalAmount,
+          amazonAmount: soMismatch.amazonAmount,
+          sapAmount: soMismatch.s4Amount,
+          difference: soMismatch.difference,
+          currency: soMismatch.currency || "USD",
+          criteria: `Shipment found in S/4 but Amazon totalAmount != S/4 TotalNetAmount (Amazon Amount: ${this._amountFormat.format(soMismatch.amazonAmount)} ${soMismatch.currency} | SAP Amount: ${this._amountFormat.format(soMismatch.s4Amount)} ${soMismatch.currency} | Difference: ${soMismatch.difference >= 0 ? "+" : ""}${this._amountFormat.format(soMismatch.difference)} ${soMismatch.currency})`
+        },
+        {
+          section: "Shipment KBIs",
+          group: "S/4 Exception",
+          metric: "9. Missing Sales Order",
+          count: missingSalesOrder.count,
+          amount: missingSalesOrder.totalAmount,
+          amazonAmount: missingSalesOrder.amazonAmount || missingSalesOrder.totalAmount,
+          sapAmount: 0,
+          difference: missingSalesOrder.amazonAmount || missingSalesOrder.totalAmount,
+          currency: missingSalesOrder.currency || "USD",
           criteria: "Shipment has no matching Sales Order in S/4 (PurchaseOrderByCustomer)"
         },
-        {
-          section: "Shipment KBIs",
-          group: "S/4 Exception",
-          metric: "5. Blocked Sales Order (62)",
-          count: (kpi.getProperty("/blockedOrderCount") !== undefined)
-            ? kpi.getProperty("/blockedOrderCount")
-            : getSlice("/blockedOrderCount").count,
-          amount: getSlice("/blockedOrderCount").totalAmount,
-          currency: getSlice("/blockedOrderCount").currency || "USD",
-          criteria: "Sales order has delivery block reason 62"
-        },
 
-        // Refund KBIs
+        // ==========================================
+        // 2. Refund KBIs
+        // ==========================================
         {
           section: "Refund KBIs",
           group: "Amazon",
           metric: "1. Released Refund",
-          count: getSlice("/releasedRefund").count,
-          amount: getSlice("/releasedRefund").totalAmount,
-          currency: getSlice("/releasedRefund").currency || "USD",
+          count: releasedRefund.count,
+          amount: releasedRefund.totalAmount,
+          amazonAmount: releasedRefund.amazonAmount || releasedRefund.totalAmount,
+          sapAmount: null,
+          difference: null,
+          currency: releasedRefund.currency || "USD",
           criteria: "TransactionType = 'Refund' AND TransactionStatus = 'RELEASED'"
         },
         {
           section: "Refund KBIs",
           group: "Amazon",
           metric: "2. Deferred Refund",
-          count: getSlice("/deferredRefund").count,
-          amount: getSlice("/deferredRefund").totalAmount,
-          currency: getSlice("/deferredRefund").currency || "USD",
+          count: deferredRefund.count,
+          amount: deferredRefund.totalAmount,
+          amazonAmount: deferredRefund.amazonAmount || deferredRefund.totalAmount,
+          sapAmount: null,
+          difference: null,
+          currency: deferredRefund.currency || "USD",
           criteria: "TransactionType = 'Refund' AND TransactionStatus = 'DEFERRED'"
         },
         {
           section: "Refund KBIs",
-          group: "S/4 Exception",
-          metric: "3. Credit Memo Amount Mismatch",
-          count: getSlice("/creditMemoAmountMismatch").count,
-          amount: getSlice("/creditMemoAmountMismatch").totalAmount,
-          currency: getSlice("/creditMemoAmountMismatch").currency || "USD",
-          criteria: "Refund found in S/4 but Amazon totalAmount != S/4 TotalNetAmount"
+          group: "Amazon",
+          metric: "3. Deferred Released Refund",
+          count: deferredReleasedRefund.count,
+          amount: deferredReleasedRefund.totalAmount,
+          amazonAmount: deferredReleasedRefund.amazonAmount || deferredReleasedRefund.totalAmount,
+          sapAmount: null,
+          difference: null,
+          currency: deferredReleasedRefund.currency || "USD",
+          criteria: "TransactionType = 'Refund' AND TransactionStatus = 'DEFERRED_RELEASED'"
+        },
+        {
+          section: "Refund KBIs",
+          group: "SAP",
+          metric: "4. Total Credit Memo Requests",
+          count: allCreditMemos.count,
+          amount: allCreditMemos.totalAmount,
+          amazonAmount: null,
+          sapAmount: allCreditMemos.s4Amount || allCreditMemos.totalAmount,
+          difference: null,
+          currency: allCreditMemos.currency || "USD",
+          criteria: "All matching Amazon Credit Memo Requests (ZCR) in S/4HANA (REFUND_ID)"
+        },
+        {
+          section: "Refund KBIs",
+          group: "SAP",
+          metric: "5. Completed Credit Memo Requests",
+          count: completedCreditMemos.count,
+          amount: completedCreditMemos.totalAmount,
+          amazonAmount: null,
+          sapAmount: completedCreditMemos.s4Amount || completedCreditMemos.totalAmount,
+          difference: null,
+          currency: completedCreditMemos.currency || "USD",
+          criteria: "OverallSDProcessStatus = 'C' (Completed Credit Memo Requests in S/4HANA)"
+        },
+        {
+          section: "Refund KBIs",
+          group: "SAP",
+          metric: "6. Open Credit Memo Requests",
+          count: openCreditMemos.count,
+          amount: openCreditMemos.totalAmount,
+          amazonAmount: null,
+          sapAmount: openCreditMemos.s4Amount || openCreditMemos.totalAmount,
+          difference: null,
+          currency: openCreditMemos.currency || "USD",
+          criteria: "OverallSDProcessStatus = 'A' (Open Credit Memo Requests in S/4HANA)"
         },
         {
           section: "Refund KBIs",
           group: "S/4 Exception",
-          metric: "4. Missing Credit Memo",
-          count: getSlice("/missingCreditMemo").count,
-          amount: getSlice("/missingCreditMemo").totalAmount,
-          currency: getSlice("/missingCreditMemo").currency || "USD",
+          metric: "7. Blocked Credit Memo (02)",
+          count: billingBlocked.count,
+          amount: billingBlocked.totalAmount,
+          amazonAmount: null,
+          sapAmount: billingBlocked.s4Amount || billingBlocked.totalAmount,
+          difference: null,
+          currency: billingBlocked.currency || "USD",
+          criteria: "Credit memo request has billing block reason 02 (HeaderBillingBlockReason = '02')"
+        },
+        {
+          section: "Refund KBIs",
+          group: "S/4 Exception",
+          metric: "8. Credit Memo Amount Mismatch",
+          count: cmMismatch.count,
+          amount: cmMismatch.difference !== 0 ? Math.abs(cmMismatch.difference) : cmMismatch.totalAmount,
+          amazonAmount: cmMismatch.amazonAmount,
+          sapAmount: cmMismatch.s4Amount,
+          difference: cmMismatch.difference,
+          currency: cmMismatch.currency || "USD",
+          criteria: `Refund found in S/4 but Amazon totalAmount != S/4 TotalNetAmount (Amazon Amount: ${this._amountFormat.format(cmMismatch.amazonAmount)} ${cmMismatch.currency} | SAP Amount: ${this._amountFormat.format(cmMismatch.s4Amount)} ${cmMismatch.currency} | Difference: ${cmMismatch.difference >= 0 ? "+" : ""}${this._amountFormat.format(cmMismatch.difference)} ${cmMismatch.currency})`
+        },
+        {
+          section: "Refund KBIs",
+          group: "S/4 Exception",
+          metric: "9. Missing Credit Memo",
+          count: missingCreditMemo.count,
+          amount: missingCreditMemo.totalAmount,
+          amazonAmount: missingCreditMemo.amazonAmount || missingCreditMemo.totalAmount,
+          sapAmount: 0,
+          difference: missingCreditMemo.amazonAmount || missingCreditMemo.totalAmount,
+          currency: missingCreditMemo.currency || "USD",
           criteria: "Refund has no matching Credit Memo Request in S/4 (REFUND_ID)"
         },
-        {
-          section: "Refund KBIs",
-          group: "S/4 Exception",
-          metric: "5. Blocked Credit Memo (02)",
-          count: (kpi.getProperty("/blockedRefundCount") !== undefined)
-            ? kpi.getProperty("/blockedRefundCount")
-            : getSlice("/blockedRefundCount").count,
-          amount: getSlice("/blockedRefundCount").totalAmount,
-          currency: getSlice("/blockedRefundCount").currency || "USD",
-          criteria: "Credit memo request has billing block reason 02"
-        },
 
-        // Payment (DG) KBIs
+        // ==========================================
+        // 3. Payment (DG) KBIs
+        // ==========================================
         {
           section: "Payment (DG) KBIs",
           group: "S/4 Payment",
           metric: "1. Total S/4 Payment DG",
-          count: getSlice("/allDg").count,
-          amount: getSlice("/allDg").totalAmount,
-          currency: getSlice("/allDg").currency || "USD",
+          count: allDg.count,
+          amount: allDg.totalAmount,
+          amazonAmount: null,
+          sapAmount: allDg.s4Amount || allDg.totalAmount,
+          difference: null,
+          currency: allDg.currency || "USD",
           criteria: "All S/4 DG payment documents for this date"
         },
         {
           section: "Payment (DG) KBIs",
           group: "S/4 Payment",
           metric: "2. Cleared Payment DG",
-          count: getSlice("/clearedDg").count,
-          amount: getSlice("/clearedDg").totalAmount,
-          currency: getSlice("/clearedDg").currency || "USD",
+          count: clearedDg.count,
+          amount: clearedDg.totalAmount,
+          amazonAmount: null,
+          sapAmount: clearedDg.s4Amount || clearedDg.totalAmount,
+          difference: null,
+          currency: clearedDg.currency || "USD",
           criteria: "DG documents where ClearingDate is not null"
         },
         {
           section: "Payment (DG) KBIs",
           group: "S/4 Payment",
           metric: "3. Open Payment DG",
-          count: getSlice("/openDg").count,
-          amount: getSlice("/openDg").totalAmount,
-          currency: getSlice("/openDg").currency || "USD",
+          count: openDg.count,
+          amount: openDg.totalAmount,
+          amazonAmount: null,
+          sapAmount: openDg.s4Amount || openDg.totalAmount,
+          difference: null,
+          currency: openDg.currency || "USD",
           criteria: "DG documents where ClearingDate is null"
         }
       ];
@@ -1391,17 +1948,18 @@ sap.ui.define([
       return [
         { label: "Report Section", property: "reportSection", type: EdmType.String, width: 22 },
         { label: "Category / Group", property: "categoryGroup", type: EdmType.String, width: 22 },
-        { label: "Metric / Description", property: "metricOrDesc", type: EdmType.String, width: 28 },
+        { label: "Metric / Description", property: "metricOrDesc", type: EdmType.String, width: 32 },
         { label: "Count", property: "count", type: EdmType.Number, scale: 0, width: 10 },
         { label: "Amount", property: "kpiAmount", type: EdmType.Number, scale: 2, width: 14 },
         { label: "Amazon Amount", property: "amazonAmount", type: EdmType.Number, scale: 2, width: 14 },
-        { label: "S/4 Amount", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
+        { label: "SAP Amount", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
+        { label: "Difference", property: "difference", type: EdmType.Number, scale: 2, width: 14 },
         { label: "Currency", property: "currency", type: EdmType.String, width: 10 },
         { label: "Order ID", property: "orderId", type: EdmType.String, width: 22 },
         { label: "Amazon Document", property: "documentId", type: EdmType.String, width: 22 },
-        { label: "FinEVENTGroup", property: "finEventGroup", type: EdmType.String, width: 20 },
+        { label: "Fin Event Group", property: "finEventGroup", type: EdmType.String, width: 20 },
         { label: "Settlement", property: "settlement", type: EdmType.String, width: 18 },
-        { label: "S/4 Document", property: "s4Document", type: EdmType.String, width: 16 },
+        { label: "SAP SD Document", property: "s4Document", type: EdmType.String, width: 16 },
         { label: "SAP Document Date", property: "s4DocumentDate", type: EdmType.String, width: 18 },
         { label: "Status", property: "status", type: EdmType.String, width: 12 },
         { label: "Posted Date (PST)", property: "postedDate", type: EdmType.String, width: 22 },
@@ -1413,11 +1971,14 @@ sap.ui.define([
       return [
         { label: "Section", property: "section", type: EdmType.String, width: 24 },
         { label: "Group", property: "group", type: EdmType.String, width: 14 },
-        { label: "Metric", property: "metric", type: EdmType.String, width: 28 },
+        { label: "Metric", property: "metric", type: EdmType.String, width: 32 },
         { label: "Count", property: "count", type: EdmType.Number, scale: 0, width: 12 },
         { label: "Amount", property: "amount", type: EdmType.Number, scale: 2, width: 16 },
+        { label: "Amazon Amount", property: "amazonAmount", type: EdmType.Number, scale: 2, width: 16 },
+        { label: "SAP Amount", property: "sapAmount", type: EdmType.Number, scale: 2, width: 16 },
+        { label: "Difference", property: "difference", type: EdmType.Number, scale: 2, width: 16 },
         { label: "Currency", property: "currency", type: EdmType.String, width: 10 },
-        { label: "Selection Criteria / Rule", property: "criteria", type: EdmType.String, width: 40 }
+        { label: "Selection Criteria / Rule", property: "criteria", type: EdmType.String, width: 42 }
       ];
     },
 
@@ -1428,12 +1989,12 @@ sap.ui.define([
         { label: "Type", property: "transactionType", type: EdmType.String, width: 12 },
         { label: "Order ID", property: "orderId", type: EdmType.String, width: 22 },
         { label: "Amazon document", property: "documentId", type: EdmType.String, width: 22 },
-        { label: "FinEVENTGroup", property: "finEventGroup", type: EdmType.String, width: 20 },
+        { label: "Fin Event Group", property: "finEventGroup", type: EdmType.String, width: 20 },
         { label: "Settlement", property: "settlement", type: EdmType.String, width: 18 },
         { label: "Amazon amount", property: "amazonAmount", type: EdmType.Number, scale: 2, width: 14 },
-        { label: "S/4 amount", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
+        { label: "SAP amount", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
         { label: "Currency", property: "currency", type: EdmType.String, width: 10 },
-        { label: "S/4 document", property: "s4Document", type: EdmType.String, width: 16 },
+        { label: "SAP SD document", property: "s4Document", type: EdmType.String, width: 16 },
         { label: "SAP Document Date", property: "s4DocumentDate", type: EdmType.String, width: 18 },
         { label: "Status", property: "transactionStatus", type: EdmType.String, width: 12 },
         { label: "Posted date (PST)", property: "postedDate", type: EdmType.String, width: 24 },
@@ -1467,6 +2028,10 @@ sap.ui.define([
     },
 
     // Quick-filter chip handlers in Exception Report tab
+    onFilterMatched() {
+      this._navigateToExceptionCategory("MATCHED", "Matched");
+    },
+
     onFilterAmountMismatch() {
       this._navigateToExceptionCategory("AMOUNT_MISMATCH", "Amount Mismatch");
     },
@@ -1606,13 +2171,114 @@ sap.ui.define([
       const currency = slice.currency || "USD";
       const amount = Number(slice.totalAmount) || 0;
       const count = Number(slice.count) || 0;
+      const amazonAmount = Number(slice.amazonAmount || (slice.totalAmount && !slice.s4Amount ? slice.totalAmount : 0)) || 0;
+      const s4Amount = Number(slice.s4Amount) || 0;
+      const difference = slice.difference !== undefined ? Number(slice.difference) || 0 : Number((amazonAmount - s4Amount).toFixed(2));
+      const isZero = Math.abs(amount) < 0.005;
+      const isDiffZero = Math.abs(difference) < 0.005;
       return {
         count,
         totalAmount: amount,
         currency,
         amountDisplay: `${this._amountFormat.format(amount)} ${currency}`,
-        countDisplay: this._intFormat.format(count)
+        countDisplay: this._intFormat.format(count),
+        amazonAmount,
+        amazonAmountDisplay: `${this._amountFormat.format(amazonAmount)} ${currency}`,
+        s4Amount,
+        s4AmountDisplay: `${this._amountFormat.format(s4Amount)} ${currency}`,
+        difference,
+        differenceDisplay: `${difference > 0 ? "+" : ""}${this._amountFormat.format(isDiffZero ? 0 : difference)} ${currency}`,
+        isZero,
+        isNonZero: !isZero,
+        isDiffZero,
+        isDiffNonZero: !isDiffZero
       };
+    },
+
+    onViewShippingAddress(event) {
+      const oLink = event.getSource();
+      const oCtx = oLink.getBindingContext("exceptions");
+      if (!oCtx) {
+        return;
+      }
+      const oRow = oCtx.getObject();
+      const orderId = oRow?.orderId;
+      if (!orderId) {
+        return;
+      }
+
+      if (!this._shippingAddressCache) {
+        this._shippingAddressCache = new Map();
+      }
+
+      const oPopover = this.byId("shippingAddressPopover");
+      if (!oPopover) {
+        return;
+      }
+
+      let oAddrModel = this.getView().getModel("addr");
+      if (!oAddrModel) {
+        oAddrModel = new JSONModel({
+          orderId: "",
+          loading: false,
+          error: "",
+          address: null
+        });
+        this.getView().setModel(oAddrModel, "addr");
+      }
+
+      oAddrModel.setData({
+        orderId: orderId,
+        loading: true,
+        error: "",
+        address: null
+      });
+
+      oPopover.openBy(oLink);
+
+      // Check row object or in-memory cache
+      if (oRow.shippingAddress && (oRow.shippingAddress.addressLine1 || oRow.shippingAddress.city || oRow.shippingAddress.shippingAddressStatus)) {
+        this._shippingAddressCache.set(orderId, oRow.shippingAddress);
+        oAddrModel.setProperty("/loading", false);
+        oAddrModel.setProperty("/address", oRow.shippingAddress);
+        return;
+      }
+
+      if (this._shippingAddressCache.has(orderId)) {
+        const cached = this._shippingAddressCache.get(orderId);
+        oAddrModel.setProperty("/loading", false);
+        oAddrModel.setProperty("/address", cached);
+        return;
+      }
+
+      const headers = this._kpiHeaders ? this._kpiHeaders() : { Accept: "application/json" };
+      const url = `/odata/v4/amazon-transactions/getOrderShippingAddress(orderId='${encodeURIComponent(orderId)}')`;
+      fetch(url, { method: "GET", headers, credentials: "same-origin" })
+        .then(async (res) => {
+          if (!res.ok) {
+            throw new Error(this._extractError(await res.text(), res.status));
+          }
+          const data = await res.json();
+          const address = data?.value !== undefined ? data.value : data;
+          if (!address) {
+            throw new Error("No shipping address returned for this order.");
+          }
+          this._shippingAddressCache.set(orderId, address);
+          oRow.shippingAddress = address;
+          oAddrModel.setProperty("/loading", false);
+          oAddrModel.setProperty("/address", address);
+        })
+        .catch((err) => {
+          oAddrModel.setProperty("/loading", false);
+          oAddrModel.setProperty("/error", err.message || "Failed to load shipping address");
+        });
+    },
+
+    onCloseShippingAddressPopover() {
+      const oPopover = this.byId("shippingAddressPopover");
+      if (oPopover) {
+        oPopover.close();
+      }
     },
 
     _extractError(body, status) {

@@ -7,6 +7,12 @@ import {
   listAmazonS4Exceptions,
   listAmazonS4ExceptionKpis
 } from './lib/enrich/transaction-enricher.js';
+import { getConfig } from './lib/config/config.js';
+import { LwaTokenManager } from './lib/amazon/lwa-token-manager.js';
+import { SpApiClient } from './lib/amazon/sp-api-client.js';
+import { OrdersApi } from './lib/amazon/orders-api.js';
+import { getS4Config } from './lib/s4/s4-config.js';
+import { S4SalesOrderApi } from './lib/s4/s4-sales-order-api.js';
 
 const LOG = cds.log('amazon-transactions');
 
@@ -36,6 +42,14 @@ export default class AmazonTransactionsService extends cds.ApplicationService {
 
     this.on('getAmazonS4ExceptionKpis', (req) =>
       handleExceptions(req, 'getAmazonS4ExceptionKpis', listAmazonS4ExceptionKpis)
+    );
+
+    this.on('checkConnections', (req) =>
+      handleCheckConnections(req)
+    );
+
+    this.on('getOrderShippingAddress', (req) =>
+      handleGetOrderShippingAddress(req)
     );
 
     return super.init();
@@ -257,3 +271,161 @@ function mapErrorToCds(req, error) {
 
   return req.error(502, 'Upstream Amazon SP-API call failed.', code);
 }
+
+async function handleCheckConnections(_req) {
+  let amazonOk = false;
+  let amazonStatus = 'OK';
+  let amazonMsg = 'Connected to Amazon SP-API';
+  let amazonDetails = '';
+
+  try {
+    const config = await getConfig();
+    const tokenManager = new LwaTokenManager(config.lwa);
+    const token = await tokenManager.getAccessToken();
+    if (token) {
+      amazonOk = true;
+      amazonDetails = `Endpoint: ${config.spApi.endpoint} (Region: ${config.spApi.region})`;
+    } else {
+      amazonStatus = 'ERROR';
+      amazonMsg = 'Failed to obtain Amazon LWA token';
+    }
+  } catch (err) {
+    amazonStatus = 'ERROR';
+    amazonMsg = err.message || 'Amazon SP-API connection failed';
+  }
+
+  let s4Ok = false;
+  let s4Status = 'OK';
+  let s4Msg = 'Connected to S/4HANA';
+  let s4Details = '';
+
+  try {
+    const s4Config = await getS4Config();
+    const s4SalesOrderApi = new S4SalesOrderApi(s4Config);
+    // Lightweight verification
+    await s4SalesOrderApi.findByCustomerReferences([]);
+    s4Ok = true;
+    s4Details = `Destination: ${s4Config.destinationName}`;
+  } catch (err) {
+    s4Status = 'ERROR';
+    s4Msg = err.message || 'S/4HANA connection failed';
+  }
+
+  return {
+    amazon: {
+      connected: amazonOk,
+      status: amazonStatus,
+      message: amazonMsg,
+      details: amazonDetails
+    },
+    s4hana: {
+      connected: s4Ok,
+      status: s4Status,
+      message: s4Msg,
+      details: s4Details
+    },
+    allOk: amazonOk && s4Ok,
+    timestamp: new Date().toISOString()
+  };
+}
+
+async function handleGetOrderShippingAddress(req) {
+  const orderId = String(req.data?.orderId || '').trim();
+  if (!orderId) {
+    return {
+      orderId: '',
+      shippingAddressStatus: 'UNAVAILABLE',
+      shippingAddressMessage: 'Order ID is required'
+    };
+  }
+
+  try {
+    const config = await getConfig();
+    const tokenManager = new LwaTokenManager(config.lwa);
+    const client = new SpApiClient({
+      endpoint: config.spApi.endpoint,
+      tokenManager,
+      userAgent: config.spApi.userAgent,
+      maxRetries: config.spApi.maxRetries,
+      timeoutMs: config.spApi.requestTimeoutMs
+    });
+    const ordersPath = config.spApi.ordersPath || '/orders/2026-01-01/orders';
+
+    let rawAddress = null;
+    let orderStatus = 'RESOLVED';
+    let orderMessage = '';
+
+    try {
+      const response = await client.get(`${ordersPath}/${encodeURIComponent(orderId)}`, {
+        query: { includedData: ['RECIPIENT'] }
+      });
+      const order = response?.order || response?.payload?.order || response?.payload || response;
+      rawAddress =
+        order?.recipient?.deliveryAddress ||
+        order?.shippingAddress ||
+        order?.ShippingAddress ||
+        null;
+    } catch (apiErr) {
+      if (apiErr?.statusCode === 404) {
+        orderStatus = 'UNAVAILABLE';
+        orderMessage = 'Order not found in Amazon SP-API';
+      } else {
+        orderStatus = 'ERROR';
+        orderMessage = apiErr.message || 'Error fetching order';
+      }
+    }
+
+    if (!rawAddress) {
+      // Fallback: try ordersApi if direct lookup had alternative structure
+      try {
+        const ordersApi = new OrdersApi(client, {
+          ordersPath: config.spApi.ordersPath,
+          maxCallsBeforeWait: config.spApi.maxOrdersCallsBeforeWait,
+          retryWaitMs: config.spApi.ordersRetryWaitMs
+        });
+        const { addresses } = await ordersApi.getShippingAddressesByOrderIds([orderId]);
+        const info = addresses.get(orderId);
+        if (info?.address) {
+          rawAddress = info.address;
+          orderStatus = info.status || 'RESOLVED';
+        }
+      } catch (fallbackErr) {
+        // quiet fallback
+      }
+    }
+
+    if (!rawAddress) {
+      return {
+        orderId,
+        shippingAddressStatus: orderStatus || 'UNAVAILABLE',
+        shippingAddressMessage: orderMessage || 'Shipping address unavailable for this order'
+      };
+    }
+
+    return {
+      orderId,
+      shippingAddressStatus: 'RESOLVED',
+      shippingAddressMessage: '',
+      name: String(rawAddress.name ?? rawAddress.Name ?? '').trim(),
+      addressLine1: String(rawAddress.addressLine1 ?? rawAddress.AddressLine1 ?? '').trim(),
+      addressLine2: String(rawAddress.addressLine2 ?? rawAddress.AddressLine2 ?? '').trim(),
+      addressLine3: String(rawAddress.addressLine3 ?? rawAddress.AddressLine3 ?? '').trim(),
+      city: String(rawAddress.city ?? rawAddress.City ?? '').trim(),
+      county: String(rawAddress.county ?? rawAddress.County ?? '').trim(),
+      district: String(rawAddress.district ?? rawAddress.District ?? '').trim(),
+      stateOrRegion: String(rawAddress.stateOrRegion ?? rawAddress.StateOrRegion ?? '').trim(),
+      postalCode: String(rawAddress.postalCode ?? rawAddress.PostalCode ?? '').trim(),
+      countryCode: String(rawAddress.countryCode ?? rawAddress.CountryCode ?? '').trim(),
+      phone: String(rawAddress.phone ?? rawAddress.Phone ?? '').trim(),
+      addressType: String(rawAddress.addressType ?? rawAddress.AddressType ?? '').trim()
+    };
+  } catch (err) {
+    LOG.error('getOrderShippingAddress failed', { orderId, error: err.message });
+    return {
+      orderId,
+      shippingAddressStatus: 'ERROR',
+      shippingAddressMessage: err.message || 'Failed to fetch shipping address'
+    };
+  }
+}
+

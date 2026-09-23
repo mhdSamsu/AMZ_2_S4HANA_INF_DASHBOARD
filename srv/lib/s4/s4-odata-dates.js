@@ -9,7 +9,11 @@
  */
 import { formatTimestamp, resolveTimezone } from '../enrich/timezone.js';
 
-export const DEFAULT_S4_RESPONSE_TIMEZONE = 'America/Los_Angeles';
+export const DEFAULT_S4_RESPONSE_TIMEZONE =
+  process.env.S4_RESPONSE_TIMEZONE ||
+  process.env.S4_TIMEZONE ||
+  process.env.TIMEZONE ||
+  'America/Los_Angeles';
 
 /** Edm.Date properties — calendar day only (no time). */
 export const EDM_DATE_FIELDS = new Set([

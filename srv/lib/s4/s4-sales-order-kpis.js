@@ -6,7 +6,13 @@
  * Defaults to a single calendar day (America/Los_Angeles today).
  */
 import cds from '@sap/cds';
-import { getS4Config } from './s4-config.js';
+import {
+  getS4Config,
+  resolveCreatedByUser,
+  resolveSoldToParty,
+  DEFAULT_CREATED_BY,
+  DEFAULT_SOLD_TO as CFG_SOLD_TO
+} from './s4-config.js';
 import { s4ODataGet, unwrapODataResults } from './s4-http.js';
 import {
   DEFAULT_S4_RESPONSE_TIMEZONE,
@@ -15,15 +21,18 @@ import {
 
 const LOG = cds.log('s4hana-kpi');
 
-const SALES_ORDER_PATH = '/sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder';
-const PAGE_SIZE = 500;
-const MAX_PAGES = 40; // safety cap (~20k rows)
+export const SALES_ORDER_PATH =
+  process.env.S4_SALES_ORDER_PATH || '/sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder';
+export const PAGE_SIZE = Number(process.env.S4_KPI_PAGE_SIZE || process.env.S4_PAGE_SIZE || 500);
+export const MAX_PAGES = Number(process.env.S4_KPI_MAX_PAGES || process.env.S4_MAX_PAGES || 40);
 
-const DEFAULT_CREATED_BY = 'INF_AMZN_QS4';
-const DEFAULT_SOLD_TO = '1222689';
-const DELIVERY_BLOCK_REASON = '62';
-const OPEN_PROCESS_STATUS = 'A';
-const COMPLETED_PROCESS_STATUS = 'C';
+export const DEFAULT_SOLD_TO =
+  process.env.S4_DEFAULT_SOLD_TO || process.env.S4_SOLD_TO_PARTY || CFG_SOLD_TO || '1222689';
+export const DELIVERY_BLOCK_REASON = process.env.S4_DELIVERY_BLOCK_REASON || '62';
+export const OPEN_PROCESS_STATUS = process.env.S4_OPEN_PROCESS_STATUS || 'A';
+export const COMPLETED_PROCESS_STATUS = process.env.S4_COMPLETED_PROCESS_STATUS || 'C';
+export const SALES_ORDER_TYPE = process.env.S4_SALES_ORDER_TYPE || 'SO';
+export const CUSTOMER_PO_TYPE = process.env.S4_CUSTOMER_PO_TYPE || process.env.S4_PO_TYPE || 'AMZ';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -34,39 +43,50 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
  * }} params
  */
 export async function getAmazonSalesOrderKpis(params = {}) {
-  const soldToParty = String(params.soldToParty || DEFAULT_SOLD_TO).trim() || DEFAULT_SOLD_TO;
-  const createdByUser =
-    String(params.createdByUser || DEFAULT_CREATED_BY).trim() || DEFAULT_CREATED_BY;
+  const config = await getS4Config();
+  const soldToParty = await resolveSoldToParty(params.soldToParty);
+  const createdByUser = await resolveCreatedByUser(params.createdByUser);
   const calendarDate = resolveCalendarDate(params.calendarDate);
+
+  const customerPoType = config.customerPoType || CUSTOMER_PO_TYPE;
+  const salesOrderType = config.salesOrderType || SALES_ORDER_TYPE;
 
   const dayLiteral = `datetime'${calendarDate}T00:00:00'`;
   const baseFilter =
     `CreatedByUser eq '${escapeLiteral(createdByUser)}'` +
-    ` and CustomerPurchaseOrderType eq 'AMZ'` +
-    ` and SalesOrderType eq 'SO'` +
+    ` and CustomerPurchaseOrderType eq '${escapeLiteral(customerPoType)}'` +
+    ` and SalesOrderType eq '${escapeLiteral(salesOrderType)}'` +
     ` and SoldToParty eq '${escapeLiteral(soldToParty)}'` +
     ` and SalesOrderDate eq ${dayLiteral}`;
 
-  const config = await getS4Config();
   const rows = await fetchAllSalesOrderKpiRows(config, baseFilter);
   return buildAmazonSalesOrderDashboard(rows, {
     soldToParty,
     createdByUser,
-    calendarDate
-  });
+    calendarDate,
+    customerPoType,
+    salesOrderType
+  }, config);
 }
 
 /**
  * Pure aggregation used by the dashboard KPI endpoint (and unit tests).
  *
  * @param {Array<object>} rows
- * @param {{ soldToParty: string, createdByUser: string, calendarDate: string }} meta
+ * @param {{ soldToParty: string, createdByUser: string, calendarDate: string, customerPoType?: string, salesOrderType?: string }} meta
+ * @param {object} [config]
  */
-export function buildAmazonSalesOrderDashboard(rows, meta) {
+export function buildAmazonSalesOrderDashboard(rows, meta, config = null) {
   const all = emptySlice();
   const completed = emptySlice();
   const blocked = emptySlice();
   const open = emptySlice();
+
+  const completedStatus = config?.completedProcessStatus || process.env.S4_COMPLETED_PROCESS_STATUS || COMPLETED_PROCESS_STATUS;
+  const deliveryBlock = config?.deliveryBlockReason || process.env.S4_DELIVERY_BLOCK_REASON || DELIVERY_BLOCK_REASON;
+  const openStatus = config?.openProcessStatus || process.env.S4_OPEN_PROCESS_STATUS || OPEN_PROCESS_STATUS;
+  const poType = meta?.customerPoType || config?.customerPoType || CUSTOMER_PO_TYPE;
+  const soType = meta?.salesOrderType || config?.salesOrderType || SALES_ORDER_TYPE;
 
   for (const row of rows) {
     const amount = toNumber(row.TotalNetAmount);
@@ -76,19 +96,19 @@ export function buildAmazonSalesOrderDashboard(rows, meta) {
     all.totalAmount += amount;
     all.currency = currency;
 
-    if (String(row.OverallSDProcessStatus || '') === COMPLETED_PROCESS_STATUS) {
+    if (String(row.OverallSDProcessStatus || '') === completedStatus) {
       completed.count += 1;
       completed.totalAmount += amount;
       completed.currency = currency;
     }
 
-    if (String(row.DeliveryBlockReason || '') === DELIVERY_BLOCK_REASON) {
+    if (String(row.DeliveryBlockReason || '') === deliveryBlock) {
       blocked.count += 1;
       blocked.totalAmount += amount;
       blocked.currency = currency;
     }
 
-    if (String(row.OverallSDProcessStatus || '') === OPEN_PROCESS_STATUS) {
+    if (String(row.OverallSDProcessStatus || '') === openStatus) {
       open.count += 1;
       open.totalAmount += amount;
       open.currency = currency;
@@ -116,7 +136,7 @@ export function buildAmazonSalesOrderDashboard(rows, meta) {
     createdByUser: meta.createdByUser,
     filterDescription:
       `CalendarDate(SalesOrderDate)='${meta.calendarDate}', CreatedByUser='${meta.createdByUser}', ` +
-      `CustomerPurchaseOrderType='AMZ', SalesOrderType='SO', SoldToParty='${meta.soldToParty}'`
+      `CustomerPurchaseOrderType='${poType}', SalesOrderType='${soType}', SoldToParty='${meta.soldToParty}'`
   };
 }
 
@@ -139,17 +159,20 @@ export function resolveCalendarDate(raw) {
 async function fetchAllSalesOrderKpiRows(config, filter) {
   const rows = [];
   let skip = 0;
+  const pageSize = Number(config?.kpiPageSize || process.env.S4_KPI_PAGE_SIZE || process.env.S4_PAGE_SIZE || PAGE_SIZE);
+  const maxPages = Number(config?.kpiMaxPages || process.env.S4_KPI_MAX_PAGES || process.env.S4_MAX_PAGES || MAX_PAGES);
+  const path = config?.salesOrderPath || process.env.S4_SALES_ORDER_PATH || SALES_ORDER_PATH;
 
-  for (let page = 0; page < MAX_PAGES; page += 1) {
+  for (let page = 0; page < maxPages; page += 1) {
     const payload = await s4ODataGet({
       destinationName: config.destinationName,
-      path: SALES_ORDER_PATH,
+      path,
       query: {
         $format: 'json',
         $select:
           'SalesOrder,TotalNetAmount,TransactionCurrency,DeliveryBlockReason,OverallSDProcessStatus',
         $filter: filter,
-        $top: String(PAGE_SIZE),
+        $top: String(pageSize),
         $skip: String(skip),
         $orderby: 'SalesOrder'
       },
@@ -161,10 +184,10 @@ async function fetchAllSalesOrderKpiRows(config, filter) {
       break;
     }
     rows.push(...batch);
-    if (batch.length < PAGE_SIZE) {
+    if (batch.length < pageSize) {
       break;
     }
-    skip += PAGE_SIZE;
+    skip += pageSize;
   }
 
   return rows;

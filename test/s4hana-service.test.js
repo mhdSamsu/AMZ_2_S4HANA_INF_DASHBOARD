@@ -415,3 +415,155 @@ describe('S4Hana facade CQN → OData query', () => {
     assert.equal(typeof readSalesOrders, 'function');
   });
 });
+
+describe('resolveCreatedByUser and env variable overwrite', () => {
+  const originalEnv = { ...process.env };
+
+  function cleanupEnv() {
+    delete process.env.S4_CREATED_BY_USER;
+    delete process.env.S4_CREATED_BY;
+    delete process.env.DEFAULT_CREATED_BY;
+    delete process.env.CREATED_BY_USER;
+    delete process.env.S4_DEFAULT_CREATED_BY;
+  }
+
+  it('falls back to DEFAULT_CREATED_BY when no env var or destination is present', async () => {
+    cleanupEnv();
+    const { resolveCreatedByUser, resetS4ConfigCache, DEFAULT_CREATED_BY } = await import(
+      '../srv/lib/s4/s4-config.js'
+    );
+    resetS4ConfigCache();
+
+    const resolved = await resolveCreatedByUser();
+    assert.equal(resolved, DEFAULT_CREATED_BY);
+    assert.equal(resolved, 'INF_AMZN_QS4');
+  });
+
+  it('overwrites default createdBy with S4_CREATED_BY_USER env variable', async () => {
+    cleanupEnv();
+    process.env.S4_CREATED_BY_USER = 'CUSTOM_ENV_USER';
+    const { resolveCreatedByUser, resetS4ConfigCache } = await import(
+      '../srv/lib/s4/s4-config.js'
+    );
+    resetS4ConfigCache();
+
+    try {
+      const resolved = await resolveCreatedByUser();
+      assert.equal(resolved, 'CUSTOM_ENV_USER');
+
+      // Passing empty string or legacy default also yields env overwrite
+      assert.equal(await resolveCreatedByUser(''), 'CUSTOM_ENV_USER');
+      assert.equal(await resolveCreatedByUser('INF_AMZN_QS4'), 'CUSTOM_ENV_USER');
+    } finally {
+      cleanupEnv();
+      resetS4ConfigCache();
+    }
+  });
+
+  it('supports alternative env variables like S4_CREATED_BY or CREATED_BY_USER', async () => {
+    cleanupEnv();
+    process.env.CREATED_BY_USER = 'ALT_USER_123';
+    const { resolveCreatedByUser, resetS4ConfigCache } = await import(
+      '../srv/lib/s4/s4-config.js'
+    );
+    resetS4ConfigCache();
+
+    try {
+      const resolved = await resolveCreatedByUser();
+      assert.equal(resolved, 'ALT_USER_123');
+    } finally {
+      cleanupEnv();
+      resetS4ConfigCache();
+    }
+  });
+
+  it('prioritizes explicitly passed parameter when non-empty and not default', async () => {
+    cleanupEnv();
+    process.env.S4_CREATED_BY_USER = 'ENV_USER';
+    const { resolveCreatedByUser, resetS4ConfigCache } = await import(
+      '../srv/lib/s4/s4-config.js'
+    );
+    resetS4ConfigCache();
+
+    try {
+      const resolved = await resolveCreatedByUser('EXPLICIT_USER');
+      assert.equal(resolved, 'EXPLICIT_USER');
+    } finally {
+      cleanupEnv();
+      resetS4ConfigCache();
+    }
+  });
+});
+
+describe('S/4 default values configurable from ENV', () => {
+  const customEnv = {
+    S4_DEFAULT_SOLD_TO: '9999888',
+    S4_SALES_ORDER_TYPE: 'ZSO',
+    S4_CUSTOMER_PO_TYPE: 'ZAMZ',
+    S4_CREDIT_MEMO_REQUEST_TYPE: 'ZZCR',
+    S4_DELIVERY_BLOCK_REASON: '99',
+    S4_BILLING_BLOCK_REASON: '88',
+    S4_OPEN_PROCESS_STATUS: 'O',
+    S4_COMPLETED_PROCESS_STATUS: 'X',
+    S4_PAYMENT_LEDGER: '2L',
+    S4_PAYMENT_DOCUMENT_TYPE: 'DZ',
+    S4_PAYMENT_POSTING_KEYS: '15,05',
+    S4_KPI_PAGE_SIZE: '100',
+    S4_KPI_MAX_PAGES: '5',
+    S4_GL_LINE_ITEM_PATH: '/sap/opu/odata/sap/CUSTOM_GL/GLItem'
+  };
+
+  it('resolves soldToParty from S4_DEFAULT_SOLD_TO when not provided', async () => {
+    const { resolveSoldToParty, resetS4ConfigCache } = await import(
+      '../srv/lib/s4/s4-config.js'
+    );
+    resetS4ConfigCache();
+    assert.equal(await resolveSoldToParty(), '1222689');
+
+    process.env.S4_DEFAULT_SOLD_TO = '9999888';
+    resetS4ConfigCache();
+    try {
+      assert.equal(await resolveSoldToParty(), '9999888');
+      assert.equal(await resolveSoldToParty(''), '9999888');
+      assert.equal(await resolveSoldToParty('1222689'), '9999888');
+      assert.equal(await resolveSoldToParty('7777777'), '7777777');
+    } finally {
+      delete process.env.S4_DEFAULT_SOLD_TO;
+      resetS4ConfigCache();
+    }
+  });
+
+  it('configures all business and query defaults from ENV variables in getS4Config', async () => {
+    const { getS4Config, resetS4ConfigCache } = await import(
+      '../srv/lib/s4/s4-config.js'
+    );
+
+    Object.assign(process.env, customEnv);
+    resetS4ConfigCache();
+
+    try {
+      const config = await getS4Config();
+      assert.equal(config.defaultSoldTo, '9999888');
+      assert.equal(config.salesOrderType, 'ZSO');
+      assert.equal(config.customerPoType, 'ZAMZ');
+      assert.equal(config.creditMemoType, 'ZZCR');
+      assert.equal(config.deliveryBlockReason, '99');
+      assert.equal(config.billingBlockReason, '88');
+      assert.equal(config.openProcessStatus, 'O');
+      assert.equal(config.completedProcessStatus, 'X');
+      assert.equal(config.paymentLedger, '2L');
+      assert.equal(config.paymentDocumentType, 'DZ');
+      assert.deepEqual(config.paymentPostingKeys, ['15', '05']);
+      assert.equal(config.kpiPageSize, 100);
+      assert.equal(config.kpiMaxPages, 5);
+      assert.equal(config.glLineItemPath, '/sap/opu/odata/sap/CUSTOM_GL/GLItem');
+    } finally {
+      for (const key of Object.keys(customEnv)) {
+        delete process.env[key];
+      }
+      resetS4ConfigCache();
+    }
+  });
+});
+
+

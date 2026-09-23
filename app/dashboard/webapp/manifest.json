@@ -27,6 +27,9 @@
     }
   },
   "sap.ui5": {
+    "config": {
+      "dateDelayDays": 2
+    },
     "rootView": {
       "viewName": "amz.dashboard.view.App",
       "type": "XML",

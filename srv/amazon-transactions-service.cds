@@ -34,9 +34,18 @@ service AmazonTransactionsService @(
     orderId                 : String;
     shippingAddressStatus   : String; // RESOLVED | NOT_APPLICABLE | UNAVAILABLE | ERROR
     shippingAddressMessage  : String;
+    name                    : String;
+    addressLine1            : String;
+    addressLine2            : String;
+    addressLine3            : String;
     city                    : String;
+    county                  : String;
+    district                : String;
     stateOrRegion           : String;
+    postalCode              : String;
     countryCode             : String;
+    phone                   : String;
+    addressType             : String;
   }
 
   type CurrencyAmount {
@@ -281,12 +290,30 @@ service AmazonTransactionsService @(
     s4DocumentDate    : String;
     finEventGroup     : String;
     settlement        : String;
+    shippingAddress   : ShippingAddress;
   }
 
   type AmazonS4ExceptionKpiSlice {
-    count       : Integer;
-    totalAmount : Decimal(15, 2);
-    currency    : String(3);
+    count        : Integer;
+    totalAmount  : Decimal(15, 2);
+    amazonAmount : Decimal(15, 2);
+    s4Amount     : Decimal(15, 2);
+    difference   : Decimal(15, 2);
+    currency     : String(3);
+  }
+
+  type ConnectionStatus {
+    connected : Boolean;
+    status    : String; // OK | ERROR
+    message   : String;
+    details   : String;
+  }
+
+  type HealthCheckResult {
+    amazon    : ConnectionStatus;
+    s4hana    : ConnectionStatus;
+    allOk     : Boolean;
+    timestamp : Timestamp;
   }
 
   type AmazonS4ExceptionsResult {
@@ -300,16 +327,20 @@ service AmazonTransactionsService @(
     missingRefundCount          : Integer;
     blockedOrderCount           : Integer;
     blockedRefundCount          : Integer;
+    matchedCount                : Integer;
+    totalCount                  : Integer;
     items                       : many AmazonS4ExceptionRow;
     processStart                : String;
     processEnd                  : String;
     processTime                 : String;
     releasedShipment            : AmazonS4ExceptionKpiSlice;
     deferredShipment            : AmazonS4ExceptionKpiSlice;
+    deferredReleasedShipment    : AmazonS4ExceptionKpiSlice;
     salesOrderAmountMismatch    : AmazonS4ExceptionKpiSlice;
     missingSalesOrder           : AmazonS4ExceptionKpiSlice;
     releasedRefund              : AmazonS4ExceptionKpiSlice;
     deferredRefund              : AmazonS4ExceptionKpiSlice;
+    deferredReleasedRefund      : AmazonS4ExceptionKpiSlice;
     creditMemoAmountMismatch    : AmazonS4ExceptionKpiSlice;
     missingCreditMemo           : AmazonS4ExceptionKpiSlice;
   }
@@ -338,10 +369,12 @@ service AmazonTransactionsService @(
     processTime                 : String;
     releasedShipment            : AmazonS4ExceptionKpiSlice;
     deferredShipment            : AmazonS4ExceptionKpiSlice;
+    deferredReleasedShipment    : AmazonS4ExceptionKpiSlice;
     salesOrderAmountMismatch    : AmazonS4ExceptionKpiSlice;
     missingSalesOrder           : AmazonS4ExceptionKpiSlice;
     releasedRefund              : AmazonS4ExceptionKpiSlice;
     deferredRefund              : AmazonS4ExceptionKpiSlice;
+    deferredReleasedRefund      : AmazonS4ExceptionKpiSlice;
     creditMemoAmountMismatch    : AmazonS4ExceptionKpiSlice;
     missingCreditMemo           : AmazonS4ExceptionKpiSlice;
   }
@@ -374,5 +407,18 @@ service AmazonTransactionsService @(
     addressSource          : String,
     responseDetail         : String
   ) returns ListTransactionsResult;
+
+  /**
+   * Pre-flight health check to verify Amazon SP-API and S/4HANA connectivity
+   * before running dashboard KPI or exception queries.
+   */
+  function checkConnections() returns HealthCheckResult;
+
+  /**
+   * On-demand shipping address lookup for an individual order ID in the Exception table.
+   */
+  function getOrderShippingAddress(
+    orderId : String
+  ) returns ShippingAddress;
 
 }

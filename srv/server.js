@@ -19,6 +19,10 @@ cds.on('bootstrap', (app) => {
   app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'UP' });
   });
+  app.get('/api/config', (_req, res) => {
+    const delay = Math.max(0, Number(process.env.DASHBOARD_DATE_DELAY_DAYS ?? process.env.DEFAULT_DATE_OFFSET_DAYS ?? 2));
+    res.status(200).json({ dateDelayDays: delay });
+  });
   // Accept: application/xml (or $format=xml) → JSON body converted to XML.
   // Enrich paths: convert slim by default; skip only responseDetail=full
   // (or XML_ACCEPT_ENRICH=false). See xml-accept-middleware.js.

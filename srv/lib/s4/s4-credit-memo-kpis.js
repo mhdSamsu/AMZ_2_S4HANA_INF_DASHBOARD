@@ -6,22 +6,32 @@
  * Defaults to a single calendar day (America/Los_Angeles today).
  */
 import cds from '@sap/cds';
-import { getS4Config } from './s4-config.js';
+import {
+  getS4Config,
+  resolveCreatedByUser,
+  resolveSoldToParty,
+  DEFAULT_CREATED_BY,
+  DEFAULT_SOLD_TO as CFG_SOLD_TO
+} from './s4-config.js';
 import { s4ODataGet, unwrapODataResults } from './s4-http.js';
 import { resolveCalendarDate } from './s4-sales-order-kpis.js';
 
 const LOG = cds.log('s4hana-cm-kpi');
 
-const CREDIT_MEMO_PATH =
-  '/sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV/A_CreditMemoRequest';
-const PAGE_SIZE = 500;
-const MAX_PAGES = 40;
+export const CREDIT_MEMO_PATH =
+  process.env.S4_CREDIT_MEMO_PATH || '/sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV/A_CreditMemoRequest';
+export const PAGE_SIZE = Number(process.env.S4_KPI_PAGE_SIZE || process.env.S4_PAGE_SIZE || 500);
+export const MAX_PAGES = Number(process.env.S4_KPI_MAX_PAGES || process.env.S4_MAX_PAGES || 40);
 
-const DEFAULT_CREATED_BY = 'INF_AMZN_QS4';
-const DEFAULT_SOLD_TO = '1222689';
-const BILLING_BLOCK_REASON = '02';
-const OPEN_PROCESS_STATUS = 'A';
-const COMPLETED_PROCESS_STATUS = 'C';
+export const DEFAULT_SOLD_TO =
+  process.env.S4_DEFAULT_SOLD_TO || process.env.S4_SOLD_TO_PARTY || CFG_SOLD_TO || '1222689';
+export const BILLING_BLOCK_REASON = process.env.S4_BILLING_BLOCK_REASON || '02';
+export const OPEN_PROCESS_STATUS = process.env.S4_OPEN_PROCESS_STATUS || 'A';
+export const COMPLETED_PROCESS_STATUS = process.env.S4_COMPLETED_PROCESS_STATUS || 'C';
+export const CREDIT_MEMO_TYPE =
+  process.env.S4_CREDIT_MEMO_REQUEST_TYPE || process.env.S4_CREDIT_MEMO_TYPE || 'ZCR';
+export const CUSTOMER_PO_TYPE =
+  process.env.S4_CUSTOMER_PO_TYPE || process.env.S4_PO_TYPE || 'AMZ';
 
 /**
  * @param {{
@@ -31,37 +41,48 @@ const COMPLETED_PROCESS_STATUS = 'C';
  * }} params
  */
 export async function getAmazonCreditMemoKpis(params = {}) {
-  const soldToParty = String(params.soldToParty || DEFAULT_SOLD_TO).trim() || DEFAULT_SOLD_TO;
-  const createdByUser =
-    String(params.createdByUser || DEFAULT_CREATED_BY).trim() || DEFAULT_CREATED_BY;
+  const config = await getS4Config();
+  const soldToParty = await resolveSoldToParty(params.soldToParty);
+  const createdByUser = await resolveCreatedByUser(params.createdByUser);
   const calendarDate = resolveCalendarDate(params.calendarDate);
+
+  const creditMemoType = config.creditMemoType || CREDIT_MEMO_TYPE;
+  const customerPoType = config.customerPoType || CUSTOMER_PO_TYPE;
 
   const dayLiteral = `datetime'${calendarDate}T00:00:00'`;
   const baseFilter =
     `CreditMemoRequestDate eq ${dayLiteral}` +
-    ` and CreditMemoRequestType eq 'ZCR'` +
+    ` and CreditMemoRequestType eq '${escapeLiteral(creditMemoType)}'` +
     ` and SoldToParty eq '${escapeLiteral(soldToParty)}'` +
     ` and CreatedByUser eq '${escapeLiteral(createdByUser)}'` +
-    ` and CustomerPurchaseOrderType eq 'AMZ'`;
+    ` and CustomerPurchaseOrderType eq '${escapeLiteral(customerPoType)}'`;
 
-  const config = await getS4Config();
   const rows = await fetchAllCreditMemoKpiRows(config, baseFilter);
   return buildAmazonCreditMemoDashboard(rows, {
     soldToParty,
     createdByUser,
-    calendarDate
-  });
+    calendarDate,
+    creditMemoType,
+    customerPoType
+  }, config);
 }
 
 /**
  * @param {Array<object>} rows
- * @param {{ soldToParty: string, createdByUser: string, calendarDate: string }} meta
+ * @param {{ soldToParty: string, createdByUser: string, calendarDate: string, creditMemoType?: string, customerPoType?: string }} meta
+ * @param {object} [config]
  */
-export function buildAmazonCreditMemoDashboard(rows, meta) {
+export function buildAmazonCreditMemoDashboard(rows, meta, config = null) {
   const all = emptySlice();
   const completed = emptySlice();
   const billingBlocked = emptySlice();
   const open = emptySlice();
+
+  const completedStatus = config?.completedProcessStatus || process.env.S4_COMPLETED_PROCESS_STATUS || COMPLETED_PROCESS_STATUS;
+  const billingBlock = config?.billingBlockReason || process.env.S4_BILLING_BLOCK_REASON || BILLING_BLOCK_REASON;
+  const openStatus = config?.openProcessStatus || process.env.S4_OPEN_PROCESS_STATUS || OPEN_PROCESS_STATUS;
+  const cmType = meta?.creditMemoType || config?.creditMemoType || CREDIT_MEMO_TYPE;
+  const poType = meta?.customerPoType || config?.customerPoType || CUSTOMER_PO_TYPE;
 
   for (const row of rows) {
     const amount = toNumber(row.TotalNetAmount);
@@ -71,19 +92,19 @@ export function buildAmazonCreditMemoDashboard(rows, meta) {
     all.totalAmount += amount;
     all.currency = currency;
 
-    if (String(row.OverallSDProcessStatus || '') === COMPLETED_PROCESS_STATUS) {
+    if (String(row.OverallSDProcessStatus || '') === completedStatus) {
       completed.count += 1;
       completed.totalAmount += amount;
       completed.currency = currency;
     }
 
-    if (String(row.HeaderBillingBlockReason || '') === BILLING_BLOCK_REASON) {
+    if (String(row.HeaderBillingBlockReason || '') === billingBlock) {
       billingBlocked.count += 1;
       billingBlocked.totalAmount += amount;
       billingBlocked.currency = currency;
     }
 
-    if (String(row.OverallSDProcessStatus || '') === OPEN_PROCESS_STATUS) {
+    if (String(row.OverallSDProcessStatus || '') === openStatus) {
       open.count += 1;
       open.totalAmount += amount;
       open.currency = currency;
@@ -111,8 +132,8 @@ export function buildAmazonCreditMemoDashboard(rows, meta) {
     createdByUser: meta.createdByUser,
     filterDescription:
       `CalendarDate(CreditMemoRequestDate)='${meta.calendarDate}', ` +
-      `CreditMemoRequestType='ZCR', CreatedByUser='${meta.createdByUser}', ` +
-      `CustomerPurchaseOrderType='AMZ', SoldToParty='${meta.soldToParty}'`
+      `CreditMemoRequestType='${cmType}', CreatedByUser='${meta.createdByUser}', ` +
+      `CustomerPurchaseOrderType='${poType}', SoldToParty='${meta.soldToParty}'`
   };
 }
 
@@ -123,17 +144,20 @@ export function buildAmazonCreditMemoDashboard(rows, meta) {
 async function fetchAllCreditMemoKpiRows(config, filter) {
   const rows = [];
   let skip = 0;
+  const pageSize = Number(config?.kpiPageSize || process.env.S4_KPI_PAGE_SIZE || process.env.S4_PAGE_SIZE || PAGE_SIZE);
+  const maxPages = Number(config?.kpiMaxPages || process.env.S4_KPI_MAX_PAGES || process.env.S4_MAX_PAGES || MAX_PAGES);
+  const path = config?.creditMemoPath || process.env.S4_CREDIT_MEMO_PATH || CREDIT_MEMO_PATH;
 
-  for (let page = 0; page < MAX_PAGES; page += 1) {
+  for (let page = 0; page < maxPages; page += 1) {
     const payload = await s4ODataGet({
       destinationName: config.destinationName,
-      path: CREDIT_MEMO_PATH,
+      path,
       query: {
         $format: 'json',
         $select:
           'CreditMemoRequest,TotalNetAmount,TransactionCurrency,HeaderBillingBlockReason,OverallSDProcessStatus',
         $filter: filter,
-        $top: String(PAGE_SIZE),
+        $top: String(pageSize),
         $skip: String(skip),
         $orderby: 'CreditMemoRequest'
       },

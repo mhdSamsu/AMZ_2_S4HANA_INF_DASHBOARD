@@ -13,6 +13,87 @@
     busy="{exceptions>/busy}"
     busyIndicatorDelay="0">
 
+    <dependents>
+      <ResponsivePopover
+        id="shippingAddressPopover"
+        title="Shipping Address"
+        placement="Auto"
+        contentWidth="24rem">
+        <content>
+          <VBox class="sapUiSmallMargin amzAddressPopoverBox" busy="{addr>/loading}" busyIndicatorDelay="0">
+            <HBox justifyContent="SpaceBetween" alignItems="Center">
+              <Label text="Order ID:" design="Bold" />
+              <Text text="{addr>/orderId}" class="amzExceptionMono" />
+            </HBox>
+
+            <MessageStrip
+              text="{addr>/error}"
+              type="Error"
+              showIcon="true"
+              visible="{= !!${addr>/error} }"
+              class="sapUiTinyMarginTop" />
+
+            <VBox visible="{= !${addr>/loading} &amp;&amp; !${addr>/error} &amp;&amp; !!${addr>/address} }" class="sapUiSmallMarginTop">
+              <HBox alignItems="Center" class="sapUiTinyMarginBottom" visible="{= !!${addr>/address/shippingAddressStatus} }">
+                <Label text="Status: " design="Bold" class="sapUiTinyMarginEnd" />
+                <ObjectStatus
+                  text="{addr>/address/shippingAddressStatus}"
+                  state="{= ${addr>/address/shippingAddressStatus} === 'RESOLVED' ? 'Success' : (${addr>/address/shippingAddressStatus} === 'UNAVAILABLE' ? 'Warning' : 'Error') }" />
+              </HBox>
+
+              <Text
+                text="{addr>/address/name}"
+                class="amzAddressName"
+                visible="{= !!${addr>/address/name} }" />
+
+              <Text
+                text="{addr>/address/addressLine1}"
+                class="amzAddressLine"
+                visible="{= !!${addr>/address/addressLine1} }" />
+
+              <Text
+                text="{addr>/address/addressLine2}"
+                class="amzAddressLine"
+                visible="{= !!${addr>/address/addressLine2} }" />
+
+              <Text
+                text="{addr>/address/addressLine3}"
+                class="amzAddressLine"
+                visible="{= !!${addr>/address/addressLine3} }" />
+
+              <Text
+                text="{= (${addr>/address/city} ? ${addr>/address/city} : '') + (${addr>/address/stateOrRegion} ? (${addr>/address/city} ? ', ' : '') + ${addr>/address/stateOrRegion} : '') + (${addr>/address/postalCode} ? ' ' + ${addr>/address/postalCode} : '') }"
+                class="amzAddressLine"
+                visible="{= !!(${addr>/address/city} || ${addr>/address/stateOrRegion} || ${addr>/address/postalCode}) }" />
+
+              <Text
+                text="{addr>/address/countryCode}"
+                class="amzAddressLine"
+                visible="{= !!${addr>/address/countryCode} }" />
+
+              <HBox visible="{= !!${addr>/address/phone} }" alignItems="Center" class="sapUiTinyMarginTop">
+                <Label text="Phone: " design="Bold" class="sapUiTinyMarginEnd" />
+                <Text text="{addr>/address/phone}" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/addressType} }" alignItems="Center" class="sapUiTinyMarginTop">
+                <Label text="Type: " design="Bold" class="sapUiTinyMarginEnd" />
+                <ObjectStatus text="{addr>/address/addressType}" state="Information" />
+              </HBox>
+
+              <Text
+                text="{addr>/address/shippingAddressMessage}"
+                class="sapUiTinyMarginTop"
+                visible="{= !!${addr>/address/shippingAddressMessage} }" />
+            </VBox>
+          </VBox>
+        </content>
+        <endButton>
+          <Button text="Close" press=".onCloseShippingAddressPopover" />
+        </endButton>
+      </ResponsivePopover>
+    </dependents>
+
     <content>
       <VBox class="amzDashShell amzExceptionsShell" height="100%" renderType="Bare">
 
@@ -45,10 +126,10 @@
                 text="Dashboard"
                 press=".onNavBack" />
               <Button
-                icon="sap-icon://refresh"
-                text="Refresh"
+                id="btnExceptionsGo"
+                text="Go"
                 type="Emphasized"
-                press=".onRefresh" />
+                press=".onGo" />
             </HBox>
           </HBox>
         </VBox>
@@ -62,6 +143,10 @@
           showCloseButton="false" />
 
         <HBox class="amzExceptionSummary" wrap="Wrap" alignItems="Stretch" renderType="Bare">
+          <VBox class="amzExceptionChip amzExceptionChipMatched" renderType="Bare">
+            <Text text="Matched" class="amzExceptionChipLabel" />
+            <Title text="{exceptions>/matchedDisplay}" level="H2" class="amzExceptionChipValue" />
+          </VBox>
           <VBox class="amzExceptionChip amzExceptionChipMismatch" renderType="Bare">
             <Text text="Amount mismatch" class="amzExceptionChipLabel" />
             <Title text="{exceptions>/amountMismatchDisplay}" level="H2" class="amzExceptionChipValue" />
@@ -87,7 +172,7 @@
         <VBox class="amzPanel amzExceptionPanel" renderType="Bare">
           <HBox class="amzPanelHeader" justifyContent="SpaceBetween" alignItems="Center" wrap="Wrap">
             <VBox>
-              <Title text="Exception list" level="H2" class="amzSectionTitle" />
+              <Title text="Transactions &amp; Exceptions" level="H2" class="amzSectionTitle" />
               <Text text="{exceptions>/filterDescription}" class="amzSectionHint" wrapping="false" />
             </VBox>
             <HBox alignItems="Center" class="amzExceptionToolbar" wrap="Wrap">
@@ -96,7 +181,9 @@
                 selectedKey="{exceptions>/categoryFilter}"
                 change=".onCategoryFilterChange"
                 width="13rem">
-                <core:Item key="ALL" text="All categories" />
+                <core:Item key="ALL" text="All transactions" />
+                <core:Item key="EXCEPTIONS_ONLY" text="Exceptions only" />
+                <core:Item key="MATCHED" text="Matched" />
                 <core:Item key="AMOUNT_MISMATCH" text="Amount mismatch" />
                 <core:Item key="MISSING_ORDER" text="Missing order" />
                 <core:Item key="MISSING_REFUND" text="Missing refund" />
@@ -123,7 +210,7 @@
             fixedLayout="true"
             popinLayout="GridSmall"
             class="amzExceptionTable"
-            noDataText="No amount mismatch, missing order, or missing refund for this day.">
+            noDataText="No transactions found for this day.">
             <columns>
               <Column width="9%" demandPopin="false">
                 <Text text="Category" wrapping="false" />
@@ -141,7 +228,7 @@
                 <Text text="Posted Date (PST)" wrapping="false" />
               </Column>
               <Column width="9%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
-                <Text text="FinEVENTGroup" wrapping="false" />
+                <Text text="Fin Event Group" wrapping="false" />
               </Column>
               <Column width="8%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
                 <Text text="Settlement" wrapping="false" />
@@ -150,10 +237,10 @@
                 <Text text="Amazon" wrapping="false" />
               </Column>
               <Column width="8%" hAlign="End" demandPopin="false">
-                <Text text="S/4" wrapping="false" />
+                <Text text="SAP" wrapping="false" />
               </Column>
               <Column width="9%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
-                <Text text="S/4 document" wrapping="false" />
+                <Text text="SAP SD Document" wrapping="false" />
               </Column>
               <Column width="8%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
                 <Text text="SAP Doc Date" wrapping="false" />
@@ -170,7 +257,15 @@
                     state="{exceptions>categoryState}"
                     class="amzExceptionStatus" />
                   <Text text="{exceptions>transactionType}" wrapping="false" class="amzExceptionMono" />
-                  <Text text="{exceptions>orderId}" wrapping="false" class="amzExceptionMono" />
+                  <VBox class="amzOrderIdColBox">
+                    <Text text="{exceptions>orderId}" wrapping="false" class="amzExceptionMono" />
+                    <Link
+                      text="View shipping address"
+                      press=".onViewShippingAddress"
+                      class="amzShippingAddressLink"
+                      visible="{= !!${exceptions>orderId} }"
+                      tooltip="Click to view shipping address" />
+                  </VBox>
                   <Text text="{exceptions>documentId}" wrapping="false" class="amzExceptionMono" />
                   <Text text="{= ${exceptions>postedDatePst} || ${exceptions>postedDate} || '—' }" wrapping="false" class="amzExceptionMono" tooltip="{= ${exceptions>postedDatePst} || ${exceptions>postedDate} }" />
                   <Text text="{= ${exceptions>finEventGroup} || '—' }" wrapping="false" class="amzExceptionMono" />

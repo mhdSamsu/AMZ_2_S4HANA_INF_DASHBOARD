@@ -77,6 +77,13 @@
     },
     {
       "name": "OTC_I011_AMZ_Transactions_Enricher_DashboardUsers",
+      "description": "UI — Amazon Interface Dashboard KPIs",
+      "role-template-references": [
+        "$XSAPPNAME.S4HanaReader"
+      ]
+    },
+    {
+      "name": "OTC_I011_AMZ_Transactions_Enricher_Dashboard_Users",
       "description": "UI — Amazon Interface Dashboard KPIs plus Amazon vs S/4 exception table",
       "role-template-references": [
         "$XSAPPNAME.S4HanaReader",
