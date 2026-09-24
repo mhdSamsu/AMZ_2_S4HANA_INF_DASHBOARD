@@ -29,8 +29,8 @@ cds.on('bootstrap', (app) => {
   // User API endpoint for user profile / session details (local development / fallback)
   app.get('/user-api/currentUser', (req, res) => {
     const user = req.user;
-    const id = user?.id || 'Local User';
-    const email = user?.attr?.email || (typeof id === 'string' && id.includes('@') ? id : 'user@nordicnaturals.com');
+    const id = user?.id || 'Mohammed Samsuthin';
+    const email = user?.attr?.email || (typeof id === 'string' && id.includes('@') ? id : 'Mohammed.Samsuthin@nordicnaturals.com');
     res.status(200).json({
       firstname: user?.firstname || (typeof id === 'string' ? id.split(' ')[0] : 'Local'),
       lastname: user?.lastname || (typeof id === 'string' && id.includes(' ') ? id.split(' ').slice(1).join(' ') : 'User'),
