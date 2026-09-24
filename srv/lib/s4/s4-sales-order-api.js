@@ -25,6 +25,28 @@ export class S4SalesOrderApi {
   }
 
   /**
+   * Real health check verifying destination connectivity with a lightweight OData query.
+   * @returns {Promise<unknown[]>}
+   */
+  async checkConnection() {
+    const config = this.#config || (await getS4Config());
+    const field = config.shipmentCustomerRefField || 'PurchaseOrderByCustomer';
+    return this.#httpBatch({
+      destinationName: config.destinationName,
+      path: config.salesOrderPath,
+      timeoutMs: Math.min(config.requestTimeoutMs || 30000, 15000),
+      maxRequestsPerBatch: 1,
+      queries: [
+        {
+          $format: 'json',
+          $top: '1',
+          $select: `SalesOrder,${field}`
+        }
+      ]
+    });
+  }
+
+  /**
    * @param {string[]} customerReferences
    * @returns {Promise<Array<{ salesOrder: string|null, customerReference: string }>>}
    */

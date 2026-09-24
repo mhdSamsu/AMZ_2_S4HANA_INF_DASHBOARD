@@ -58,7 +58,7 @@ describe('isLargeEnrichmentPath', () => {
     );
     assert.equal(
       isLargeEnrichmentPath({
-        url: '/odata/v4/amazon-transactions/listMissingTransactionsWithShippingAddress()'
+        url: '/odata/v4/amazon-transactions/listDeltaTransactionsWithShippingAddress()'
       }),
       true
     );

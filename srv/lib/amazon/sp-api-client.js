@@ -1,6 +1,8 @@
 'use strict';
 
 import cds from '@sap/cds';
+import { sleep } from '../shared/sleep.js';
+import { AppError } from '../shared/app-error.js';
 
 /**
  * Thin SP-API HTTP client.
@@ -30,6 +32,10 @@ export class SpApiClient {
     this.#tokenManager = tokenManager;
     this.#maxRetries = Math.max(0, Number(maxRetries) || 0);
     this.#timeoutMs = timeoutMs;
+  }
+
+  get tokenManager() {
+    return this.#tokenManager;
   }
 
   /**
@@ -123,7 +129,7 @@ export class SpApiClient {
         const retryable = response.status === 429 || response.status >= 500;
         // attempt 1 = first try; retries = additional attempts after failure
         if (!retryable || attempt > retries) {
-          throw Object.assign(new Error(`SP-API ${method} ${path} failed`), {
+          throw new AppError(`SP-API ${method} ${path} failed`, {
             statusCode: response.status,
             code: response.status === 429 ? 'SP_API_RATE_LIMIT' : 'SP_API_ERROR',
             details: data?.errors || data,
@@ -159,7 +165,7 @@ export class SpApiClient {
           throw error;
         }
         if (attempt > retries) {
-          throw Object.assign(new Error(`SP-API ${method} ${path} network failure`), {
+          throw new AppError(`SP-API ${method} ${path} network failure`, {
             statusCode: 503,
             code: 'SP_API_NETWORK_ERROR',
             cause: error
@@ -225,10 +231,6 @@ function parseRetryAfterMs(retryAfterHeader) {
     return Math.max(0, when - Date.now());
   }
   return null;
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Merge optional caller fields into 429 retry logs (e.g. Orders success counts). */

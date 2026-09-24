@@ -3,6 +3,9 @@
 import { gunzipSync } from 'node:zlib';
 import { TokenBucketRateLimiter } from './rate-limiter.js';
 import { normalizeApiPath } from './api-path.js';
+import { sleep } from '../shared/sleep.js';
+import { hasAnyValue } from '../shared/address-utils.js';
+import { AppError } from '../shared/app-error.js';
 
 /**
  * Reports API 2021-06-30 — bulk shipping-address lookup via orders report.
@@ -177,7 +180,7 @@ export class OrdersReportApi {
     const response = await this.#client.post(this.#createPath, body);
     const reportId = response?.reportId || response?.payload?.reportId || null;
     if (!reportId) {
-      throw Object.assign(new Error('createReport did not return a reportId'), {
+      throw new AppError('createReport did not return a reportId', {
         statusCode: 502,
         code: 'REPORT_CREATE_FAILED'
       });
@@ -199,10 +202,8 @@ export class OrdersReportApi {
       }
 
       if (Date.now() >= deadline) {
-        throw Object.assign(
-          new Error(
-            `Orders report ${reportId} not ready within ${this.#pollTimeoutMs}ms (status ${status || 'UNKNOWN'})`
-          ),
+        throw new AppError(
+          `Orders report ${reportId} not ready within ${this.#pollTimeoutMs}ms (status ${status || 'UNKNOWN'})`,
           { statusCode: 504, code: 'REPORT_TIMEOUT', reportId }
         );
       }
@@ -218,7 +219,7 @@ export class OrdersReportApi {
     );
     const document = response?.payload || response || {};
     if (!document.url) {
-      throw Object.assign(new Error('getReportDocument did not return a url'), {
+      throw new AppError('getReportDocument did not return a url', {
         statusCode: 502,
         code: 'REPORT_DOCUMENT_FAILED'
       });
@@ -242,7 +243,7 @@ export class OrdersReportApi {
         signal: controller.signal
       });
     } catch (error) {
-      throw Object.assign(new Error('Failed to download report document'), {
+      throw new AppError('Failed to download report document', {
         statusCode: 504,
         code: 'REPORT_DOWNLOAD_FAILED',
         cause: error
@@ -251,7 +252,7 @@ export class OrdersReportApi {
       clearTimeout(timer);
     }
     if (!response.ok) {
-      throw Object.assign(new Error('Failed to download report document'), {
+      throw new AppError('Failed to download report document', {
         statusCode: 502,
         code: 'REPORT_DOWNLOAD_FAILED'
       });
@@ -496,10 +497,6 @@ function cell(fields, index) {
   return value === '' ? null : value;
 }
 
-function hasAnyValue(address) {
-  return Boolean(address.city || address.stateOrRegion || address.countryCode);
-}
-
 function isGzip(buffer) {
   return buffer.byteLength > 2 && buffer[0] === 0x1f && buffer[1] === 0x8b;
 }
@@ -513,8 +510,4 @@ function decodeReportText(buffer, contentType) {
   } catch {
     return new TextDecoder('utf-8').decode(buffer);
   }
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

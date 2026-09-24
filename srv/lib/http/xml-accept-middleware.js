@@ -14,6 +14,8 @@ import { jsonToXml } from './json-to-xml.js';
 /**
  * @returns {import('express').RequestHandler}
  */
+export const MAX_XML_BUFFER_BYTES = 10 * 1024 * 1024; // 10 MB guard
+
 export function createXmlAcceptMiddleware() {
   return function xmlAcceptMiddleware(req, res, next) {
     if (shouldSkipXmlConversion(req)) {
@@ -25,13 +27,20 @@ export function createXmlAcceptMiddleware() {
     }
 
     const chunks = [];
+    let totalBufferedBytes = 0;
+    let bufferOverflow = false;
     const originalWrite = res.write.bind(res);
     const originalEnd = res.end.bind(res);
     let ended = false;
 
     res.write = (chunk, encoding, callback) => {
       if (chunk !== undefined && chunk !== null && chunk !== '') {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding || 'utf8'));
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding || 'utf8');
+        totalBufferedBytes += buf.byteLength;
+        if (totalBufferedBytes > MAX_XML_BUFFER_BYTES) {
+          bufferOverflow = true;
+        }
+        chunks.push(buf);
       }
       if (typeof encoding === 'function') {
         encoding();
@@ -57,21 +66,28 @@ export function createXmlAcceptMiddleware() {
       }
 
       if (chunk !== undefined && chunk !== null && chunk !== '') {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding || 'utf8'));
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding || 'utf8');
+        totalBufferedBytes += buf.byteLength;
+        if (totalBufferedBytes > MAX_XML_BUFFER_BYTES) {
+          bufferOverflow = true;
+        }
+        chunks.push(buf);
       }
 
-      const raw = Buffer.concat(chunks).toString('utf8');
-      const contentType = String(res.getHeader('Content-Type') || '');
+      if (!bufferOverflow) {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        const contentType = String(res.getHeader('Content-Type') || '');
 
-      if (raw && /json/i.test(contentType)) {
-        try {
-          const parsed = JSON.parse(raw);
-          const xml = jsonToXml(parsed, pickRootTag(req));
-          res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-          res.removeHeader('Content-Length');
-          return originalEnd(xml, 'utf8', callback);
-        } catch {
-          // Fall through and send original body
+        if (raw && /json/i.test(contentType)) {
+          try {
+            const parsed = JSON.parse(raw);
+            const xml = jsonToXml(parsed, pickRootTag(req));
+            res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+            res.removeHeader('Content-Length');
+            return originalEnd(xml, 'utf8', callback);
+          } catch {
+            // Fall through and send original body
+          }
         }
       }
 
@@ -111,12 +127,12 @@ export function wantsXml(req) {
   return xmlQ >= jsonQ;
 }
 
-/** listTransactions / listMissing enrichment function paths. */
+/** listTransactions / listDelta enrichment function paths. */
 export function isLargeEnrichmentPath(req) {
   const path = String(req.path || req.url || '');
   return (
     path.includes('listTransactionsWithShippingAddress') ||
-    path.includes('listMissingTransactionsWithShippingAddress')
+    path.includes('listDeltaTransactionsWithShippingAddress')
   );
 }
 
@@ -169,7 +185,7 @@ function pickRootTag(req) {
   const path = String(req.path || req.url || '');
   if (
     path.includes('listTransactionsWithShippingAddress') ||
-    path.includes('listMissingTransactionsWithShippingAddress')
+    path.includes('listDeltaTransactionsWithShippingAddress')
   ) {
     return 'ListTransactionsResult';
   }

@@ -16,6 +16,7 @@ import {
   mergeWithCurrentDateFilter,
   resolveS4ResponseTimezone
 } from './s4-odata-dates.js';
+import { validationError, AppError } from '../shared/app-error.js';
 
 const LOG = cds.log('s4hana');
 
@@ -477,7 +478,7 @@ function mapOperator(op) {
     case '<=':
       return 'le';
     case 'like':
-      return 'substringof'; // not used; callers should send $filter on URL
+      return null; // OData functions (substringof) cannot be mapped as infix comparison operators
     default:
       return null;
   }
@@ -511,11 +512,4 @@ function unwrapSingle(payload) {
 
 function escapeODataKey(value) {
   return String(value).replace(/'/g, "''");
-}
-
-function validationError(message) {
-  return Object.assign(new Error(message), {
-    statusCode: 400,
-    code: 'VALIDATION_ERROR'
-  });
 }

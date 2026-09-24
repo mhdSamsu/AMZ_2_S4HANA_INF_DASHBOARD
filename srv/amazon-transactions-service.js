@@ -3,16 +3,19 @@
 import cds from '@sap/cds';
 import {
   listTransactionsWithShippingAddress,
-  listMissingTransactionsWithShippingAddress,
+  listDeltaTransactionsWithShippingAddress,
   listAmazonS4Exceptions,
-  listAmazonS4ExceptionKpis
+  listAmazonS4ExceptionKpis,
+  getServices,
+  resetServicesCache
 } from './lib/enrich/transaction-enricher.js';
-import { getConfig } from './lib/config/config.js';
-import { LwaTokenManager } from './lib/amazon/lwa-token-manager.js';
-import { SpApiClient } from './lib/amazon/sp-api-client.js';
-import { OrdersApi } from './lib/amazon/orders-api.js';
-import { getS4Config } from './lib/s4/s4-config.js';
-import { S4SalesOrderApi } from './lib/s4/s4-sales-order-api.js';
+import {
+  sanitizeErrorMessage,
+  sanitizeErrorMessageForLog,
+  mapErrorToCds as sharedMapErrorToCds
+} from './lib/shared/error-mapping.js';
+
+export { sanitizeErrorMessageForLog };
 
 const LOG = cds.log('amazon-transactions');
 
@@ -28,11 +31,11 @@ export default class AmazonTransactionsService extends cds.ApplicationService {
       handleList(req, 'listTransactionsWithShippingAddress', listTransactionsWithShippingAddress)
     );
 
-    this.on('listMissingTransactionsWithShippingAddress', (req) =>
+    this.on('listDeltaTransactionsWithShippingAddress', (req) =>
       handleList(
         req,
-        'listMissingTransactionsWithShippingAddress',
-        listMissingTransactionsWithShippingAddress
+        'listDeltaTransactionsWithShippingAddress',
+        listDeltaTransactionsWithShippingAddress
       )
     );
 
@@ -101,7 +104,7 @@ async function handleList(req, operationName, runner) {
       s4CreditMemos: addressMetrics?.s4CreditMemos,
       s4PaymentLookups: addressMetrics?.s4PaymentLookups,
       s4PaymentPosted: addressMetrics?.s4PaymentPosted,
-      missingCount: addressMetrics?.missingCount
+      deltaCount: addressMetrics?.deltaCount
     });
 
     return result;
@@ -167,26 +170,6 @@ export function sanitizeMetricsForLog(metrics) {
   };
 }
 
-/** Avoid logging S/4 response bodies / verbose upstream text. */
-export function sanitizeErrorMessageForLog(error) {
-  const code = error?.code || 'UNEXPECTED_ERROR';
-  if (
-    code === 'S4_API_ERROR' ||
-    code === 'S4_DESTINATION_MISSING' ||
-    code === 'S4_TLS_CONFIG_ERROR' ||
-    code === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
-    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
-    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
-    code === 'LWA_TOKEN_ERROR'
-  ) {
-    return code;
-  }
-  const message = String(error?.message || '');
-  if (/certificate|TLS|SSL|S\/4HANA \$batch/i.test(message)) {
-    return code;
-  }
-  return message.slice(0, 200) || code;
-}
 
 /** Request params for completion/error logs (omit undefined). */
 export function requestParamsForLog(params = {}) {
@@ -232,44 +215,16 @@ export function requestParamsForLog(params = {}) {
 }
 
 function mapErrorToCds(req, error) {
-  const status = error.statusCode || 500;
-  const code = error.code || 'UNEXPECTED_ERROR';
-
-  if (status === 400 || code === 'VALIDATION_ERROR') {
-    return req.error(400, error.message, code);
-  }
-  if (code === 'LWA_TOKEN_ERROR') {
-    return req.error(
-      502,
-      'Amazon Login with Amazon token request failed. Check destination Amazon_SP_API (LWA client id, client secret, REFRESH_TOKEN).',
-      code
-    );
-  }
-  if (status === 401 || status === 403) {
-    return req.error(403, 'Not authorized to call Amazon SP-API.', code);
-  }
-  if (status === 429 || code === 'SP_API_RATE_LIMIT') {
-    return req.error(429, 'Amazon SP-API rate limit exceeded. Retry later.', code);
-  }
-  if (status === 504 || code === 'REPORT_TIMEOUT') {
-    return req.error(504, 'Amazon orders report was not ready in time. Retry later.', code);
-  }
-  if (code === 'S4_DESTINATION_MISSING' || code === 'S4_API_ERROR') {
-    return req.error(502, 'Upstream S/4HANA call failed.', code);
-  }
-  if (code === 'S4_TLS_CONFIG_ERROR') {
-    return req.error(502, 'Upstream S/4HANA TLS configuration is invalid.', code);
-  }
   if (
-    code === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
-    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
-    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
-    /certificate|TLS|SSL/i.test(error.message || '')
+    error?.code === 'LWA_TOKEN_ERROR' ||
+    error?.code === 'S4_DESTINATION_MISSING' ||
+    error?.code === 'S4_TLS_CONFIG_ERROR' ||
+    error?.statusCode === 401 ||
+    error?.statusCode === 403
   ) {
-    return req.error(502, 'Upstream S/4HANA TLS certificate validation failed.', code);
+    resetServicesCache();
   }
-
-  return req.error(502, 'Upstream Amazon SP-API call failed.', code);
+  return sharedMapErrorToCds(req, error, { upstreamName: 'Amazon SP-API' });
 }
 
 async function handleCheckConnections(_req) {
@@ -278,13 +233,13 @@ async function handleCheckConnections(_req) {
   let amazonMsg = 'Connected to Amazon SP-API';
   let amazonDetails = '';
 
+  let services;
   try {
-    const config = await getConfig();
-    const tokenManager = new LwaTokenManager(config.lwa);
-    const token = await tokenManager.getAccessToken();
+    services = await getServices();
+    const token = await services.spApiClient.tokenManager.getAccessToken();
     if (token) {
       amazonOk = true;
-      amazonDetails = `Endpoint: ${config.spApi.endpoint} (Region: ${config.spApi.region})`;
+      amazonDetails = `Endpoint: ${services.config.spApi.endpoint} (Region: ${services.config.spApi.region})`;
     } else {
       amazonStatus = 'ERROR';
       amazonMsg = 'Failed to obtain Amazon LWA token';
@@ -292,6 +247,7 @@ async function handleCheckConnections(_req) {
   } catch (err) {
     amazonStatus = 'ERROR';
     amazonMsg = err.message || 'Amazon SP-API connection failed';
+    resetServicesCache();
   }
 
   let s4Ok = false;
@@ -300,12 +256,13 @@ async function handleCheckConnections(_req) {
   let s4Details = '';
 
   try {
-    const s4Config = await getS4Config();
-    const s4SalesOrderApi = new S4SalesOrderApi(s4Config);
-    // Lightweight verification
-    await s4SalesOrderApi.findByCustomerReferences([]);
+    if (!services) {
+      services = await getServices();
+    }
+    // Real verification query hitting S/4
+    await services.s4SalesOrderApi.checkConnection();
     s4Ok = true;
-    s4Details = `Destination: ${s4Config.destinationName}`;
+    s4Details = `Destination: ${services.s4Config.destinationName}`;
   } catch (err) {
     s4Status = 'ERROR';
     s4Msg = err.message || 'S/4HANA connection failed';
@@ -340,15 +297,8 @@ async function handleGetOrderShippingAddress(req) {
   }
 
   try {
-    const config = await getConfig();
-    const tokenManager = new LwaTokenManager(config.lwa);
-    const client = new SpApiClient({
-      endpoint: config.spApi.endpoint,
-      tokenManager,
-      userAgent: config.spApi.userAgent,
-      maxRetries: config.spApi.maxRetries,
-      timeoutMs: config.spApi.requestTimeoutMs
-    });
+    const services = await getServices();
+    const { config, spApiClient: client, ordersApi } = services;
     const ordersPath = config.spApi.ordersPath || '/orders/2026-01-01/orders';
 
     let rawAddress = null;
@@ -376,13 +326,8 @@ async function handleGetOrderShippingAddress(req) {
     }
 
     if (!rawAddress) {
-      // Fallback: try ordersApi if direct lookup had alternative structure
+      // Fallback: try singleton ordersApi if direct lookup had alternative structure
       try {
-        const ordersApi = new OrdersApi(client, {
-          ordersPath: config.spApi.ordersPath,
-          maxCallsBeforeWait: config.spApi.maxOrdersCallsBeforeWait,
-          retryWaitMs: config.spApi.ordersRetryWaitMs
-        });
         const { addresses } = await ordersApi.getShippingAddressesByOrderIds([orderId]);
         const info = addresses.get(orderId);
         if (info?.address) {

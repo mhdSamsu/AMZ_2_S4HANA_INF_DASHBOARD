@@ -21,7 +21,7 @@ Address enrichment (default: **`orders`**):
 | `srv/lib/amazon/orders-api.js` | getOrder + 800-call pause + 429 counter reset |
 | `srv/lib/amazon/orders-report-api.js` | create / poll / download / parse orders report |
 | `srv/lib/amazon/finances-api.js` | listTransactions paging |
-| `srv/lib/s4/s4-sales-order-match.js` | Missing-tx match keys (Shipment / Refund) |
+| `srv/lib/s4/s4-sales-order-match.js` | Delta-tx match keys (Shipment / Refund) |
 | `srv/lib/http/xml-accept-middleware.js` | Accept XML → convert (skip `responseDetail=full`) |
 | `srv/server.js` | compression, `/health`, XML middleware |
 
@@ -52,10 +52,10 @@ GET /odata/v4/amazon-transactions/listTransactionsWithShippingAddress(
 - `Accept: application/xml` (or `?$format=xml`) → XML with root **`ListTransactionsResult`** (works with default **`slim`**)  
 - XML conversion is **skipped** only for enrich calls with `responseDetail='full'` (too large), or when `XML_ACCEPT_ENRICH=false`
 
-**Missing / delayed Finances catch-up** (same parameters and response shape). Returns only Shipment / Refund rows that are **not** yet complete in S/4HANA:
+**Delta Finances catch-up** (same parameters and response shape). Returns only Shipment / Refund rows that are **not** yet complete in S/4HANA:
 
 ```
-GET /odata/v4/amazon-transactions/listMissingTransactionsWithShippingAddress(
+GET /odata/v4/amazon-transactions/listDeltaTransactionsWithShippingAddress(
   postedAfter='2026-07-27T00:00:00-07:00',
   postedBefore='2026-07-30T00:00:00-07:00',
   marketplaceId='ATVPDKIKX0DER',
@@ -287,7 +287,7 @@ Each request logs timed stages, then a final summary:
 | Log | Meaning |
 | --- | --- |
 | `Pull Transactions completed` | Finances pull, all types kept (`duration` / `elapsedMs`) |
-| `Match S/4 completed` | Only for `listMissing…` (S/4 lookup + missing filter) |
+| `Match S/4 completed` | Only for `listDelta…` (S/4 lookup + delta filter) |
 | `Resolve Address completed` | getOrder / report address resolution |
 | `Combine Address completed` | Join addresses onto txs + DEFERRED/RELEASED split |
 | `list… completed` | End-to-end totals (`processStart` / `processEnd` / `processTime`) |
@@ -296,7 +296,8 @@ Each request logs timed stages, then a final summary:
 | --- | --- |
 | `ordersCalls` / `ordersSuccesses` / `ordersErrors` | getOrder volume (`ordersErrors` excludes HTTP 404 → `UNAVAILABLE`) |
 | `orders429Count` / `ordersSuccessesBeforeFirst429` | Throttle signal (quota tuning) |
-| `SP-API HTTP 429 received — will retry` | Every real 429 before wait/retry; also after every **800** getOrder calls since last pause/429 (`reason: ORDERS_MAX_CALLS_BEFORE_WAIT`, then `waitMs` and continue). A real 429 (retries exhausted) resets that counter. |
+| `SP-API HTTP 429 received — will retry` | Every real 429 before wait/retry. |
+| `Orders API proactive cool-down pause` | Proactive pause after every **800** getOrder calls since last pause/429 (`reason: ORDERS_MAX_CALLS_BEFORE_WAIT`, then `waitMs` and continue). A real 429 (retries exhausted) resets that counter. |
 | `Orders getOrder HTTP 429 after retries` | First order whose getOrder still 429 after all retries |
 | `reportFallback` / `reportFallbackCandidates` / `reportHits` | Whether the one XML report ran and how many misses it filled |
 | `reportMs` / `ordersMs` | Timing for lookback / CPI timeout planning |
@@ -404,7 +405,7 @@ Ensure destinations **`Amazon_SP_API`** and **`S425_ODATA`** exist in the subacc
 
 **Service (CAP APIs / integration users)**
 - **OTC_I011_AMZ_Transactions_Enricher_Readers** → `listTransactionsWithShippingAddress`
-- **OTC_I011_AMZ_Transactions_Enricher_S4Reconcilers** → `listMissingTransactionsWithShippingAddress`
+- **OTC_I011_AMZ_Transactions_Enricher_S4Reconcilers** → `listDeltaTransactionsWithShippingAddress`
 - **OTC_I011_AMZ_Transactions_Enricher_S4HanaReaders** → `/odata/v4/s4hana` pass-through and KPI functions
 - **OTC_I011_AMZ_Transactions_Enricher_ServiceUsers** → all three service roles above
 

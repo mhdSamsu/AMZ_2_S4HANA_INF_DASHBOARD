@@ -11,7 +11,8 @@
     "@sap-cloud-sdk/http-client": "^4.8.0",
     "@sap/cds": "^10",
     "@sap/xssec": "^4",
-    "compression": "^1.8.1"
+    "compression": "^1.8.1",
+    "dotenv": "^18.0.3"
   },
   "devDependencies": {
     "@cap-js/sqlite": "^3",
@@ -45,7 +46,7 @@
         },
         "[development]": {
           "credentials": {
-            "destination": "S425_ODATA",
+            "destination": "S425_ODATA_DEV",
             "path": "/sap/opu/odata/sap/API_SALES_ORDER_SRV"
           }
         }
@@ -61,7 +62,7 @@
         },
         "[development]": {
           "credentials": {
-            "destination": "S425_ODATA",
+            "destination": "S425_ODATA_DEV",
             "path": "/sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV"
           }
         }

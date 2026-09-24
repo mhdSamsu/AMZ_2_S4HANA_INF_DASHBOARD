@@ -2281,6 +2281,56 @@ sap.ui.define([
       }
     },
 
+    onUserPress(oEvent) {
+      const oControl = (oEvent && oEvent.getSource) ? oEvent.getSource() : this.byId("userAvatar");
+      const oPopover = this.byId("userProfilePopover");
+      if (oPopover) {
+        if (oPopover.isOpen()) {
+          oPopover.close();
+        } else {
+          oPopover.openBy(oControl);
+        }
+      }
+    },
+
+    onCloseUserProfilePopover() {
+      const oPopover = this.byId("userProfilePopover");
+      if (oPopover) {
+        oPopover.close();
+      }
+    },
+
+    onLogout() {
+      const oPopover = this.byId("userProfilePopover");
+      if (oPopover && oPopover.isOpen()) {
+        oPopover.close();
+      }
+
+      MessageBox.confirm("Are you sure you want to log out of the Amazon Interface Dashboard?", {
+        title: "Confirm Logout",
+        icon: MessageBox.Icon.QUESTION,
+        actions: ["Log Out", MessageBox.Action.CANCEL],
+        emphasizedAction: "Log Out",
+        onClose: (action) => {
+          if (action === "Log Out") {
+            this._executeLogout();
+          }
+        }
+      });
+    },
+
+    _executeLogout() {
+      try {
+        sessionStorage.clear();
+        localStorage.removeItem("amz_dashboard_preferences");
+      } catch {
+        // Ignore storage errors
+      }
+
+      const targetWindow = window.top || window;
+      targetWindow.location.replace("/logout");
+    },
+
     _extractError(body, status) {
       try {
         const json = JSON.parse(body);

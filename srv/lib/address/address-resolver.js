@@ -1,5 +1,8 @@
 'use strict';
 
+import { hasAnyValue } from '../shared/address-utils.js';
+import { AppError } from '../shared/app-error.js';
+
 /**
  * Resolves shipping addresses for Finances ORDER_IDs.
  *
@@ -76,16 +79,16 @@ export class AddressResolver {
 
     if (source === ADDRESS_SOURCES.REPORT) {
       if (!this.#reportApi) {
-        throw Object.assign(new Error('Orders report API is not configured'), {
+        throw new AppError('Orders report API is not configured', {
           statusCode: 500,
           code: 'REPORT_NOT_CONFIGURED'
         });
       }
       if (!options.postedAfter || !options.marketplaceId) {
-        throw Object.assign(
-          new Error('postedAfter and marketplaceId are required when addressSource=report'),
-          { statusCode: 400, code: 'VALIDATION_ERROR' }
-        );
+        throw new AppError('postedAfter and marketplaceId are required when addressSource=report', {
+          statusCode: 400,
+          code: 'VALIDATION_ERROR'
+        });
       }
       return this.#resolveViaReport(uniqueIds, options, metrics);
     }
@@ -249,7 +252,7 @@ export function buildReportWindow(
 ) {
   const afterMs = Date.parse(postedAfter);
   if (Number.isNaN(afterMs)) {
-    throw Object.assign(new Error('postedAfter is required to build a report window'), {
+    throw new AppError('postedAfter is required to build a report window', {
       statusCode: 400,
       code: 'VALIDATION_ERROR'
     });
@@ -319,8 +322,4 @@ function emptyMetrics(source, orderIds) {
     ordersMaxCallWaits: 0,
     ordersMs: 0
   };
-}
-
-function hasAnyValue(address) {
-  return Boolean(address?.city || address?.stateOrRegion || address?.countryCode);
 }

@@ -8,7 +8,7 @@
     },
     {
       "name": "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read",
-      "description": "Find Amazon Shipment/Refund rows missing in S/4HANA (drives S/4 OData reads)"
+      "description": "Find Amazon Shipment/Refund delta rows not yet in S/4HANA (drives S/4 OData reads)"
     },
     {
       "name": "$XSAPPNAME.S4Hana.Read",
@@ -31,7 +31,7 @@
     },
     {
       "name": "AmazonTransactionsS4Reconciler",
-      "description": "Service: invoke S/4 missing-transaction catch-up and Amazon vs S/4 exception list",
+      "description": "Service: invoke S/4 delta transaction catch-up and Amazon vs S/4 exception list",
       "scope-references": [
         "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read"
       ]
@@ -54,7 +54,7 @@
     },
     {
       "name": "OTC_I011_AMZ_Transactions_Enricher_S4Reconcilers",
-      "description": "Service — integration accounts allowed to run S/4 missing-transaction catch-up",
+      "description": "Service — integration accounts allowed to run S/4 delta transaction catch-up",
       "role-template-references": [
         "$XSAPPNAME.AmazonTransactionsS4Reconciler"
       ]

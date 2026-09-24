@@ -5,8 +5,12 @@
  * OData V2 $batch (multipart GET parts) with CSRF, plus SOAP RFC POST
  * for ZAMAZON_DOCUMENT_POSTING. OnPremise destinations need Connectivity.
  */
+import cds from '@sap/cds';
 import { getDestination } from '@sap-cloud-sdk/connectivity';
 import { executeHttpRequest } from '@sap-cloud-sdk/http-client';
+import { firstNonEmpty } from '../shared/first-non-empty.js';
+
+const LOG = cds.log('s4-http');
 
 /**
  * Run multiple OData GETs in one or more $batch POSTs.
@@ -189,6 +193,11 @@ export async function s4ODataGet(opts) {
     } catch (error) {
       const unknown = extractUnknownSelectSegment(error);
       if (unknown && queryObject.$select) {
+        LOG.warn('Pruning unknown $select field from S/4 query and retrying', {
+          field: unknown,
+          attempt: attempt + 1,
+          odataPath
+        });
         const next = removeSelectField(queryObject.$select, unknown);
         if (next !== queryObject.$select) {
           if (next) {
@@ -229,6 +238,10 @@ export function sanitizeODataQueryForS4(query) {
   // CAP/OData console often $selects every modeled property; S/4 releases differ.
   // Omitting $select returns the backend's native property set.
   if (fields.length === 0 || fields.length > 25) {
+    LOG.warn('Dropping $select from S/4 query to use native backend property set', {
+      originalFieldCount: fields.length,
+      reason: fields.length === 0 ? 'EMPTY_SELECT' : 'EXCEEDS_MAX_SELECT_LIMIT'
+    });
     delete out.$select;
     return out;
   }
@@ -472,7 +485,10 @@ export function splitEntityPath(path) {
 export function isProductionRuntime() {
   return (
     Boolean(process.env.VCAP_APPLICATION) ||
-    process.env.NODE_ENV === 'production'
+    Boolean(process.env.KUBERNETES_SERVICE_HOST) ||
+    Boolean(process.env.KYMA_NAMESPACE) ||
+    process.env.NODE_ENV === 'production' ||
+    process.env.CDS_ENV === 'production'
   );
 }
 
@@ -797,13 +813,4 @@ function normalizeQuery(query) {
 
 function isTrue(value) {
   return String(value ?? '').toLowerCase() === 'true';
-}
-
-function firstNonEmpty(...values) {
-  for (const value of values) {
-    if (value !== undefined && value !== null && String(value) !== '') {
-      return String(value);
-    }
-  }
-  return undefined;
 }

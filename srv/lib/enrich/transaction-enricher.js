@@ -10,7 +10,7 @@
  *   3. Optional: S/4 Sales Order + Credit Memo match ("Match S/4")
  *      → Released shipments with a sales order and released refunds with a
  *        credit memo also call ZAMAZON_DOCUMENT_POSTING
- *      → keep only Shipment/Refund rows not yet posted (listMissing… operations)
+ *      → keep only Shipment/Refund rows not yet posted (listDelta… operations)
  *   4. Resolve shipping addresses for txs with ORDER_ID ("Resolve Address")
  *      → AddressResolver: getOrder, then one report for misses (default)
  *   5. Merge addresses + project slim|full payload ("Combine Address")
@@ -20,8 +20,8 @@
  * report rate limiters are shared across concurrent CAP requests.
  */
 import cds from '@sap/cds';
-import { getConfig } from '../config/config.js';
-import { getS4Config } from '../s4/s4-config.js';
+import { getConfig, resetConfigCache } from '../config/config.js';
+import { getS4Config, resetS4ConfigCache } from '../s4/s4-config.js';
 import { LwaTokenManager } from '../amazon/lwa-token-manager.js';
 import { SpApiClient } from '../amazon/sp-api-client.js';
 import { FinancesApi } from '../amazon/finances-api.js';
@@ -59,7 +59,10 @@ const DEFAULT_DASHBOARD_TIMEZONE = 'America/Los_Angeles';
 const LOG = cds.log('amazon-transactions');
 
 /** Process-wide service graph (destination config + SP-API / S4 clients). */
+export const SERVICES_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes TTL
+
 let shared;
+let sharedAtMs = 0;
 
 function createServices() {
   return Promise.all([getConfig(), getS4Config()]).then(([config, s4Config]) => {
@@ -82,6 +85,11 @@ function createServices() {
     const reportApi = new OrdersReportApi(client, reportConfig);
 
     return {
+      config,
+      s4Config,
+      spApiClient: client,
+      ordersApi,
+      reportApi,
       timezone: config.timezone || null,
       financesApi: new FinancesApi(client, {
         maxPages: config.spApi.maxTransactionPages,
@@ -100,14 +108,24 @@ function createServices() {
   });
 }
 
-async function getServices() {
-  if (!shared) {
+export async function getServices() {
+  const now = Date.now();
+  if (!shared || now - sharedAtMs >= SERVICES_CACHE_TTL_MS) {
     shared = createServices().catch((error) => {
       shared = null;
+      sharedAtMs = 0;
       throw error;
     });
+    sharedAtMs = now;
   }
   return shared;
+}
+
+export function resetServicesCache() {
+  shared = null;
+  sharedAtMs = 0;
+  resetConfigCache();
+  resetS4ConfigCache();
 }
 
 /** Prefer request timezone; otherwise configured / env; otherwise UTC formatting. */
@@ -136,11 +154,11 @@ export async function listTransactionsWithShippingAddress(rawParams, options = {
  * @param {object} rawParams
  * @param {{ onMetrics?: (metrics: object) => void }} [options]
  */
-export async function listMissingTransactionsWithShippingAddress(
+export async function listDeltaTransactionsWithShippingAddress(
   rawParams,
   options = {}
 ) {
-  return runEnrichment(rawParams, options, { missingOnly: true });
+  return runEnrichment(rawParams, options, { deltaOnly: true });
 }
 
 /**
@@ -309,7 +327,7 @@ export async function listAmazonS4ExceptionKpis(rawParams, options = {}) {
   };
 }
 
-async function runEnrichment(rawParams, options, { missingOnly }) {
+async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
   const processStartMs = Date.now();
   const {
     financesApi,
@@ -348,7 +366,7 @@ async function runEnrichment(rawParams, options, { missingOnly }) {
   let working = transactions;
   let s4Metrics = null;
 
-  if (missingOnly) {
+  if (deltaOnly) {
     stepStartMs = Date.now();
     const shipmentRefs = collectShipmentCustomerReferences(working);
     const refundIds = collectRefundLookupKeys(working);
@@ -379,7 +397,7 @@ async function runEnrichment(rawParams, options, { missingOnly }) {
       s4PaymentLookups: paymentLookups.length,
       s4PaymentPosted: paymentPostedKeys.size,
       amzShipmentRefunds: beforeCount,
-      missingCount: working.length
+      deltaCount: working.length
     };
     logStepCompleted('Match S/4', stepStartMs, timeZone, s4Metrics);
   }

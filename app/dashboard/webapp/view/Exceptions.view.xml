@@ -92,6 +92,72 @@
           <Button text="Close" press=".onCloseShippingAddressPopover" />
         </endButton>
       </ResponsivePopover>
+
+      <ResponsivePopover
+        id="userProfilePopover"
+        placement="Bottom"
+        contentWidth="21rem"
+        class="amzUserProfilePopover"
+        showHeader="false">
+        <content>
+          <VBox class="amzUserProfileCard" renderType="Bare">
+            <!-- Header bar with title and close button -->
+            <HBox justifyContent="SpaceBetween" alignItems="Center" class="amzUserProfileHeader">
+              <HBox alignItems="Center" class="amzUserProfileHeaderTitleBox">
+                <core:Icon src="sap-icon://customer" class="amzUserProfileHeaderIcon" />
+                <Text text="User Account" class="amzUserProfileHeaderTitle" />
+              </HBox>
+              <Button
+                icon="sap-icon://decline"
+                type="Transparent"
+                press=".onCloseUserProfilePopover"
+                tooltip="Close"
+                class="amzUserProfileCloseBtn" />
+            </HBox>
+
+            <!-- User main info section -->
+            <VBox class="amzUserProfileBody" alignItems="Center" renderType="Bare">
+              <!-- Avatar with ring and shadow -->
+              <VBox class="amzUserProfileAvatarWrapper" alignItems="Center" justifyContent="Center" renderType="Bare">
+                <Avatar
+                  initials="{user>/initials}"
+                  displaySize="M"
+                  displayShape="Circle"
+                  class="amzUserProfileAvatar" />
+              </VBox>
+
+              <!-- Name & Email -->
+              <Title text="{user>/displayName}" level="H2" class="amzUserProfileName" />
+              <HBox alignItems="Center" class="amzUserProfileEmailBox" visible="{= !!${user>/email} }">
+                <core:Icon src="sap-icon://email" class="amzUserProfileEmailIcon" />
+                <Text text="{user>/email}" class="amzUserProfileEmail" />
+              </HBox>
+
+              <!-- Organization / Channel Badge -->
+              <HBox class="amzUserRoleBadge" alignItems="Center">
+                <core:Icon src="sap-icon://official-service" class="amzUserRoleIcon" />
+                <Text text="Nordic Naturals · Amazon Channel" class="amzUserRoleText" />
+              </HBox>
+
+              <!-- Active Session Row -->
+              <HBox class="amzUserSessionRow" alignItems="Center">
+                <core:Icon src="sap-icon://circle-task-2" class="amzUserActiveDotIcon" />
+                <Text text="Active Session · S/4HANA Connected" class="amzUserSessionText" />
+              </HBox>
+
+              <HBox class="amzUserProfileDivider" />
+
+              <!-- Logout action button -->
+              <Button
+                text="Sign Out"
+                icon="sap-icon://log-out"
+                width="100%"
+                press=".onLogout"
+                class="amzUserProfileLogoutBtn" />
+            </VBox>
+          </VBox>
+        </content>
+      </ResponsivePopover>
     </dependents>
 
     <content>
@@ -130,6 +196,18 @@
                 text="Go"
                 type="Emphasized"
                 press=".onGo" />
+              <HBox class="amzDashSeparator" />
+              <Avatar
+                id="exceptionsUserAvatar"
+                initials="{user>/initials}"
+                displaySize="Custom"
+                customDisplaySize="32px"
+                customFontSize="12px"
+                displayShape="Circle"
+                backgroundColor="Transparent"
+                press=".onUserPress"
+                tooltip="Account: {user>/displayName} ({user>/email})"
+                class="amzDashUserAvatar" />
             </HBox>
           </HBox>
         </VBox>

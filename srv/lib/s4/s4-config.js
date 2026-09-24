@@ -5,6 +5,9 @@
  * Connectivity: Cloud SDK HTTP + BTP destination (see s4-http.js).
  */
 import { getDestination } from '@sap-cloud-sdk/connectivity';
+import { firstNonEmpty } from '../shared/first-non-empty.js';
+
+export const S4_CONFIG_CACHE_TTL_MS = 15 * 60 * 1000;
 
 export const DEFAULT_DESTINATION = 'S425_ODATA';
 export const DEFAULT_CREATED_BY = 'INF_AMZN_QS4';
@@ -31,6 +34,7 @@ export const DEFAULT_AMOUNT_TOLERANCE = 0.01;
 export const DEFAULT_RESPONSE_TIMEZONE = 'America/Los_Angeles';
 
 let cached;
+let cachedAtMs = 0;
 
 /**
  * @returns {Promise<{
@@ -68,14 +72,17 @@ let cached;
  * }>}
  */
 export async function getS4Config() {
-  if (!cached) {
+  const now = Date.now();
+  if (!cached || now - cachedAtMs >= S4_CONFIG_CACHE_TTL_MS) {
     cached = loadS4Config();
+    cachedAtMs = now;
   }
   return cached;
 }
 
 export function resetS4ConfigCache() {
   cached = undefined;
+  cachedAtMs = 0;
 }
 
 /**
@@ -238,13 +245,4 @@ async function loadS4Config() {
     paymentItemNoAcc: cfg('S4_PAYMENT_ITEMNO_ACC', '0000000001'),
     paymentRfcSoapAction: cfg('S4_PAYMENT_RFC_SOAP_ACTION', undefined)
   };
-}
-
-function firstNonEmpty(...values) {
-  for (const value of values) {
-    if (value !== undefined && value !== null && String(value) !== '') {
-      return String(value);
-    }
-  }
-  return undefined;
 }

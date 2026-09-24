@@ -195,7 +195,63 @@ sap.ui.define([
       });
       this.setModel(exceptionsModel, "exceptions");
 
+      const userModel = new JSONModel({
+        displayName: "User",
+        firstname: "",
+        lastname: "",
+        name: "",
+        email: "",
+        initials: "U",
+        isLoggedIn: true
+      });
+      this.setModel(userModel, "user");
+      this._loadCurrentUser(userModel);
+
       this.getRouter().initialize();
+    },
+
+    async _loadCurrentUser(userModel) {
+      try {
+        const res = await fetch("/user-api/currentUser", { credentials: "same-origin" });
+        if (res.ok) {
+          const data = await res.json();
+          if (data) {
+            const firstName = data.firstname || "";
+            const lastName = data.lastname || "";
+            let displayName = data.displayName || "";
+            if (!displayName && (firstName || lastName)) {
+              displayName = `${firstName} ${lastName}`.trim();
+            }
+            if (!displayName) {
+              displayName = data.name || data.email || "User";
+            }
+
+            let initials = "U";
+            if (firstName && lastName) {
+              initials = (firstName[0] + lastName[0]).toUpperCase();
+            } else if (displayName && displayName !== "User") {
+              const parts = displayName.trim().split(/\s+/);
+              if (parts.length >= 2) {
+                initials = (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+              } else {
+                initials = displayName.substring(0, 2).toUpperCase();
+              }
+            }
+
+            userModel.setData({
+              firstname: firstName,
+              lastname: lastName,
+              displayName,
+              name: data.name || displayName,
+              email: data.email || "",
+              initials,
+              isLoggedIn: true
+            });
+          }
+        }
+      } catch {
+        // Graceful fallback for local development or direct access without user-api
+      }
     }
   });
 });

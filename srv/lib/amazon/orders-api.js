@@ -2,6 +2,7 @@
 
 import cds from '@sap/cds';
 import { normalizeApiPath } from './api-path.js';
+import { sleep } from '../shared/sleep.js';
 
 /**
  * Orders API v2026-01-01 — per-order shipping address lookup.
@@ -20,9 +21,9 @@ import { normalizeApiPath } from './api-path.js';
  * - Real exhausted 429 resets that counter so the next proactive pause is
  *   a full 800 calls later (Amazon already forced waits during retries)
  *
- * The proactive pause reuses the same warn text as SpApiClient 429 retries
- * (`SP-API HTTP 429 received — will retry`) with reason ORDERS_MAX_CALLS_BEFORE_WAIT
- * so ops can filter on `reason` if needed.
+ * The proactive pause emits a distinct warning log
+ * (`Orders API proactive cool-down pause`) with reason ORDERS_MAX_CALLS_BEFORE_WAIT
+ * so ops can monitor proactive pauses separately from actual SP-API HTTP 429 retries.
  *
  * @see https://developer-docs.amazon.com/sp-api/reference/getorder-3
  */
@@ -207,8 +208,7 @@ export class OrdersApi {
 
     const waitMs = this.#retryWaitMs;
     stats.ordersMaxCallWaits += 1;
-    // Intentional same message as SpApiClient 429 retries; distinguish via `reason`.
-    LOG.warn('SP-API HTTP 429 received — will retry', {
+    LOG.warn('Orders API proactive cool-down pause', {
       method: 'GET',
       path: `${this.#ordersPath}/*`,
       reason: 'ORDERS_MAX_CALLS_BEFORE_WAIT',
@@ -260,8 +260,4 @@ function sanitizeOrderError(error) {
     return 'Orders API rate limit exceeded (HTTP 429). Retries exhausted; retry later.';
   }
   return 'Unable to resolve shipping address for this order.';
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
