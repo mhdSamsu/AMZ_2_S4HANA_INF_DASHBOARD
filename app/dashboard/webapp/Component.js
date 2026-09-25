@@ -219,8 +219,10 @@ sap.ui.define([
             const firstName = data.firstname || "";
             const lastName = data.lastname || "";
             let displayName = data.displayName || "";
-            if (!displayName && (firstName || lastName)) {
+            if (firstName || lastName) {
               displayName = `${firstName} ${lastName}`.trim();
+            } else if (displayName) {
+              displayName = displayName.replace(/\s*\([^)]+@[^)]+\)\s*$/, "").trim();
             }
             if (!displayName) {
               displayName = data.name || data.email || "User";
@@ -230,9 +232,12 @@ sap.ui.define([
             if (firstName && lastName) {
               initials = (firstName[0] + lastName[0]).toUpperCase();
             } else if (displayName && displayName !== "User") {
-              const parts = displayName.trim().split(/\s+/);
+              const cleanForInitials = displayName.replace(/[^a-zA-Z\s]/g, " ").trim();
+              const parts = cleanForInitials.split(/\s+/).filter(Boolean);
               if (parts.length >= 2) {
                 initials = (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+              } else if (parts.length === 1 && parts[0].length >= 2) {
+                initials = parts[0].substring(0, 2).toUpperCase();
               } else {
                 initials = displayName.substring(0, 2).toUpperCase();
               }

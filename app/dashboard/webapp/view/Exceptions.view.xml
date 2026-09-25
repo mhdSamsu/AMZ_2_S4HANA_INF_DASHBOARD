@@ -96,7 +96,8 @@
       <ResponsivePopover
         id="userProfilePopover"
         placement="Bottom"
-        contentWidth="21rem"
+        contentWidth="22rem"
+        horizontalScrolling="false"
         class="amzUserProfilePopover"
         showHeader="false">
         <content>
@@ -127,22 +128,22 @@
               </VBox>
 
               <!-- Name & Email -->
-              <Title text="{user>/displayName}" level="H2" class="amzUserProfileName" />
-              <HBox alignItems="Center" class="amzUserProfileEmailBox" visible="{= !!${user>/email} }">
+              <Title text="{user>/displayName}" level="H2" wrapping="true" textAlign="Center" class="amzUserProfileName" />
+              <HBox alignItems="Center" justifyContent="Center" class="amzUserProfileEmailBox" visible="{= !!${user>/email} }">
                 <core:Icon src="sap-icon://email" class="amzUserProfileEmailIcon" />
-                <Text text="{user>/email}" class="amzUserProfileEmail" />
+                <Text text="{user>/email}" wrapping="true" textAlign="Center" class="amzUserProfileEmail" />
               </HBox>
 
               <!-- Organization / Channel Badge -->
-              <HBox class="amzUserRoleBadge" alignItems="Center">
+              <HBox class="amzUserRoleBadge" alignItems="Center" justifyContent="Center">
                 <core:Icon src="sap-icon://official-service" class="amzUserRoleIcon" />
-                <Text text="Nordic Naturals · Amazon Channel" class="amzUserRoleText" />
+                <Text text="Nordic Naturals · Amazon Channel" wrapping="true" textAlign="Center" class="amzUserRoleText" />
               </HBox>
 
               <!-- Active Session Row -->
-              <HBox class="amzUserSessionRow" alignItems="Center">
+              <HBox class="amzUserSessionRow" alignItems="Center" justifyContent="Center">
                 <core:Icon src="sap-icon://circle-task-2" class="amzUserActiveDotIcon" />
-                <Text text="Active Session · S/4HANA Connected" class="amzUserSessionText" />
+                <Text text="Active Session · S/4HANA Connected" wrapping="true" textAlign="Center" class="amzUserSessionText" />
               </HBox>
 
               <HBox class="amzUserProfileDivider" />
