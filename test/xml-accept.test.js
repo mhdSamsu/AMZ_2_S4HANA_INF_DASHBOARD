@@ -3,7 +3,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { jsonToXml, sanitizeTag } from '../srv/lib/http/json-to-xml.js';
-import { wantsXml, isLargeEnrichmentPath, shouldSkipXmlConversion } from '../srv/lib/http/xml-accept-middleware.js';
+import {
+  wantsXml,
+  isLargeEnrichmentPath,
+  shouldSkipXmlConversion,
+  DEFAULT_MAX_XML_BUFFER_MB,
+  resolveMaxXmlBufferBytes
+} from '../srv/lib/http/xml-accept-middleware.js';
 
 describe('jsonToXml', () => {
   it('converts nested objects and arrays', () => {
@@ -85,7 +91,65 @@ describe('shouldSkipXmlConversion', () => {
     );
   });
 
+  it('allows XML when responseDetail=full if XML_ACCEPT_FULL is true', () => {
+    const orig = process.env.XML_ACCEPT_FULL;
+    try {
+      process.env.XML_ACCEPT_FULL = 'true';
+      assert.equal(
+        shouldSkipXmlConversion({
+          path: "/odata/v4/amazon-transactions/listTransactionsWithShippingAddress(responseDetail='full')"
+        }),
+        false
+      );
+    } finally {
+      if (orig !== undefined) process.env.XML_ACCEPT_FULL = orig;
+      else delete process.env.XML_ACCEPT_FULL;
+    }
+  });
+
   it('does not skip non-enrich paths', () => {
     assert.equal(shouldSkipXmlConversion({ path: '/health' }), false);
   });
 });
+
+describe('resolveMaxXmlBufferBytes', () => {
+  it('defaults to 100 MB', () => {
+    assert.equal(DEFAULT_MAX_XML_BUFFER_MB, 100);
+    const origMb = process.env.MAX_XML_BUFFER_MB;
+    const origBytes = process.env.MAX_XML_BUFFER_BYTES;
+    delete process.env.MAX_XML_BUFFER_MB;
+    delete process.env.MAX_XML_BUFFER_BYTES;
+    try {
+      assert.equal(resolveMaxXmlBufferBytes(), 100 * 1024 * 1024);
+    } finally {
+      if (origMb !== undefined) process.env.MAX_XML_BUFFER_MB = origMb;
+      if (origBytes !== undefined) process.env.MAX_XML_BUFFER_BYTES = origBytes;
+    }
+  });
+
+  it('honors MAX_XML_BUFFER_MB from environment', () => {
+    const orig = process.env.MAX_XML_BUFFER_MB;
+    try {
+      process.env.MAX_XML_BUFFER_MB = '50';
+      assert.equal(resolveMaxXmlBufferBytes(), 50 * 1024 * 1024);
+    } finally {
+      if (orig !== undefined) process.env.MAX_XML_BUFFER_MB = orig;
+      else delete process.env.MAX_XML_BUFFER_MB;
+    }
+  });
+
+  it('honors MAX_XML_BUFFER_BYTES from environment', () => {
+    const origMb = process.env.MAX_XML_BUFFER_MB;
+    const origBytes = process.env.MAX_XML_BUFFER_BYTES;
+    delete process.env.MAX_XML_BUFFER_MB;
+    try {
+      process.env.MAX_XML_BUFFER_BYTES = '20971520';
+      assert.equal(resolveMaxXmlBufferBytes(), 20971520);
+    } finally {
+      if (origMb !== undefined) process.env.MAX_XML_BUFFER_MB = origMb;
+      if (origBytes !== undefined) process.env.MAX_XML_BUFFER_BYTES = origBytes;
+      else delete process.env.MAX_XML_BUFFER_BYTES;
+    }
+  });
+});
+
