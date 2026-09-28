@@ -11,28 +11,9 @@
 
 import { jsonToXml } from './json-to-xml.js';
 
-export const DEFAULT_MAX_XML_BUFFER_MB = 100;
-
 /**
- * Resolve maximum buffered bytes for XML conversion.
- * Reads MAX_XML_BUFFER_MB (e.g. 100) or MAX_XML_BUFFER_BYTES from environment;
- * defaults to 100 MB.
- * @returns {number}
+ * @returns {import('express').RequestHandler}
  */
-export function resolveMaxXmlBufferBytes() {
-  const mbFromEnv = Number(process.env.MAX_XML_BUFFER_MB);
-  if (Number.isFinite(mbFromEnv) && mbFromEnv > 0) {
-    return mbFromEnv * 1024 * 1024;
-  }
-  const bytesFromEnv = Number(process.env.MAX_XML_BUFFER_BYTES);
-  if (Number.isFinite(bytesFromEnv) && bytesFromEnv > 0) {
-    return bytesFromEnv;
-  }
-  return DEFAULT_MAX_XML_BUFFER_MB * 1024 * 1024;
-}
-
-export const MAX_XML_BUFFER_BYTES = resolveMaxXmlBufferBytes();
-
 export function createXmlAcceptMiddleware() {
   return function xmlAcceptMiddleware(req, res, next) {
     if (shouldSkipXmlConversion(req)) {
@@ -43,22 +24,14 @@ export function createXmlAcceptMiddleware() {
       return next();
     }
 
-    const maxBufferBytes = resolveMaxXmlBufferBytes();
     const chunks = [];
-    let totalBufferedBytes = 0;
-    let bufferOverflow = false;
     const originalWrite = res.write.bind(res);
     const originalEnd = res.end.bind(res);
     let ended = false;
 
     res.write = (chunk, encoding, callback) => {
       if (chunk !== undefined && chunk !== null && chunk !== '') {
-        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding || 'utf8');
-        totalBufferedBytes += buf.byteLength;
-        if (totalBufferedBytes > maxBufferBytes) {
-          bufferOverflow = true;
-        }
-        chunks.push(buf);
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding || 'utf8'));
       }
       if (typeof encoding === 'function') {
         encoding();
@@ -84,28 +57,21 @@ export function createXmlAcceptMiddleware() {
       }
 
       if (chunk !== undefined && chunk !== null && chunk !== '') {
-        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding || 'utf8');
-        totalBufferedBytes += buf.byteLength;
-        if (totalBufferedBytes > maxBufferBytes) {
-          bufferOverflow = true;
-        }
-        chunks.push(buf);
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding || 'utf8'));
       }
 
-      if (!bufferOverflow) {
-        const raw = Buffer.concat(chunks).toString('utf8');
-        const contentType = String(res.getHeader('Content-Type') || '');
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const contentType = String(res.getHeader('Content-Type') || '');
 
-        if (raw && /json/i.test(contentType)) {
-          try {
-            const parsed = JSON.parse(raw);
-            const xml = jsonToXml(parsed, pickRootTag(req));
-            res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-            res.removeHeader('Content-Length');
-            return originalEnd(xml, 'utf8', callback);
-          } catch {
-            // Fall through and send original body
-          }
+      if (raw && /json/i.test(contentType)) {
+        try {
+          const parsed = JSON.parse(raw);
+          const xml = jsonToXml(parsed, pickRootTag(req));
+          res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+          res.removeHeader('Content-Length');
+          return originalEnd(xml, 'utf8', callback);
+        } catch {
+          // Fall through and send original body
         }
       }
 

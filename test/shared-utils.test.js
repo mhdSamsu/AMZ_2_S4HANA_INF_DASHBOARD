@@ -33,8 +33,7 @@ import {
   listDeltaTransactionsWithShippingAddress
 } from '../srv/lib/enrich/transaction-enricher.js';
 import {
-  createXmlAcceptMiddleware,
-  MAX_XML_BUFFER_BYTES
+  createXmlAcceptMiddleware
 } from '../srv/lib/http/xml-accept-middleware.js';
 
 describe('Shared Utilities - sleep', () => {
@@ -262,8 +261,8 @@ describe('Cache TTL Constants and Invalidation', () => {
   });
 });
 
-describe('XML Middleware Buffer Overflow Guard', () => {
-  it('guards against bodies exceeding MAX_XML_BUFFER_BYTES', (t, done) => {
+describe('XML Middleware Conversion', () => {
+  it('converts JSON response without buffer overflow limit', (t, done) => {
     const middleware = createXmlAcceptMiddleware();
     const req = {
       headers: { accept: 'application/xml' },
@@ -272,10 +271,13 @@ describe('XML Middleware Buffer Overflow Guard', () => {
 
     let originalEndCalled = false;
     let writtenData = [];
+    let contentType = null;
 
     const res = {
       getHeader: (h) => (h.toLowerCase() === 'content-type' ? 'application/json' : null),
-      setHeader: () => {},
+      setHeader: (h, v) => {
+        if (h.toLowerCase() === 'content-type') contentType = v;
+      },
       removeHeader: () => {},
       write: (data) => {
         writtenData.push(data);
@@ -288,14 +290,13 @@ describe('XML Middleware Buffer Overflow Guard', () => {
 
     middleware(req, res, () => {});
 
-    // Write a huge chunk exceeding MAX_XML_BUFFER_BYTES
-    const oversizedChunk = Buffer.alloc(MAX_XML_BUFFER_BYTES + 1024, 'a');
-    res.write(oversizedChunk);
+    const testPayload = JSON.stringify({ status: 'ok', value: 123 });
+    res.write(testPayload);
     res.end();
 
     assert.ok(originalEndCalled);
-    assert.equal(writtenData.length, 1);
-    assert.equal(writtenData[0].byteLength, oversizedChunk.byteLength);
+    assert.match(contentType, /application\/xml/);
+    assert.match(writtenData[0], /<status>ok<\/status>/);
     done();
   });
 });
