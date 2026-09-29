@@ -98,6 +98,30 @@ sap.ui.define([
           oHeader._calculateOverflow = function () {};
         }
       }
+
+      // Attach click delegates to summary chip cards so clicking anywhere on the card toggles the filter
+      const chipMappings = [
+        { id: "dashChipMatched", fn: "onFilterMatched" },
+        { id: "dashChipAmountMismatch", fn: "onFilterAmountMismatch" },
+        { id: "dashChipMissingOrder", fn: "onFilterMissingOrder" },
+        { id: "dashChipMissingRefund", fn: "onFilterMissingRefund" },
+        { id: "dashChipBlockedOrder", fn: "onFilterBlockedOrder" },
+        { id: "dashChipBlockedRefund", fn: "onFilterBlockedRefund" }
+      ];
+      chipMappings.forEach((c) => {
+        const ctrl = this.byId(c.id);
+        if (ctrl && !ctrl._chipDelegateAttached) {
+          ctrl._chipDelegateAttached = true;
+          ctrl.addEventDelegate({
+            onclick: (oEvent) => {
+              if (oEvent.target && oEvent.target.closest && oEvent.target.closest(".amzChipFilterBtn")) {
+                return;
+              }
+              this[c.fn]();
+            }
+          }, this);
+        }
+      });
     },
 
     onTabSelect(event) {
@@ -379,6 +403,9 @@ sap.ui.define([
       if (!model.getProperty("/colFilter_type")) {
         model.setProperty("/colFilter_type", "ALL");
       }
+      if (!model.getProperty("/colFilter_accountType")) {
+        model.setProperty("/colFilter_accountType", "ALL");
+      }
       if (model.getProperty("/colFilter_orderId") === undefined) {
         model.setProperty("/colFilter_orderId", "");
       }
@@ -410,7 +437,16 @@ sap.ui.define([
         model.setProperty("/colFilter_status", "ALL");
       }
 
-      // Populate dynamic dropdown options for Fin Event Group and Settlement
+      // Populate dynamic dropdown options for Account Type, Fin Event Group and Settlement
+      const uniqueAccountTypes = Array.from(new Set(
+        items.map((i) => (i.accountType || "").toString().trim()).filter(Boolean)
+      )).sort();
+      const accountTypeItems = [
+        { key: "ALL", text: "All Account Types" },
+        ...uniqueAccountTypes.map((v) => ({ key: v, text: v }))
+      ];
+      model.setProperty("/availableAccountTypes", accountTypeItems);
+
       const uniqueEventGroups = Array.from(new Set(
         items.map((i) => (i.finEventGroup || "").toString().trim()).filter(Boolean)
       )).sort();
@@ -429,6 +465,10 @@ sap.ui.define([
       ];
       model.setProperty("/availableSettlements", settlementItems);
 
+      const currentAccountType = model.getProperty("/colFilter_accountType");
+      if (currentAccountType && currentAccountType !== "ALL" && !uniqueAccountTypes.includes(currentAccountType)) {
+        model.setProperty("/colFilter_accountType", "ALL");
+      }
       const currentEventGroup = model.getProperty("/colFilter_finEventGroup");
       if (currentEventGroup && currentEventGroup !== "ALL" && !uniqueEventGroups.includes(currentEventGroup)) {
         model.setProperty("/colFilter_finEventGroup", "ALL");
@@ -691,6 +731,9 @@ sap.ui.define([
         case "type":
           model.setProperty("/colFilter_type", "ALL");
           break;
+        case "accountType":
+          model.setProperty("/colFilter_accountType", "ALL");
+          break;
         case "orderId":
           model.setProperty("/colFilter_orderId", "");
           break;
@@ -735,6 +778,7 @@ sap.ui.define([
 
       const colCat = model.getProperty("/colFilter_category") || "ALL";
       const colType = model.getProperty("/colFilter_type") || "ALL";
+      const colAccountType = model.getProperty("/colFilter_accountType") || "ALL";
       const colOrderId = (model.getProperty("/colFilter_orderId") || "").trim().toLowerCase();
       const colDocId = (model.getProperty("/colFilter_documentId") || "").trim().toLowerCase();
       const colPostedDate = (model.getProperty("/colFilter_postedDate") || "").trim().toLowerCase();
@@ -763,6 +807,13 @@ sap.ui.define([
       if (colType !== "ALL") {
         visible = visible.filter(
           (row) => String(row.transactionType || "").toUpperCase() === colType
+        );
+      }
+
+      // 2b. Column Account Type filter
+      if (colAccountType !== "ALL") {
+        visible = visible.filter((row) =>
+          String(row.accountType || "").trim() === colAccountType
         );
       }
 
@@ -915,6 +966,7 @@ sap.ui.define([
             String(row.category || "").toLowerCase().includes(query) ||
             String(row.category || "").toLowerCase().replace(/_/g, " ").includes(query) ||
             String(row.transactionType || "").toLowerCase().includes(query) ||
+            String(row.accountType || "").toLowerCase().includes(query) ||
             String(row.transactionStatus || "").toLowerCase().includes(query) ||
             String(row.transactionStatus || "").toLowerCase().replace(/_/g, " ").includes(query) ||
             String(row.transactionStatusKey || "").toLowerCase().includes(query) ||
@@ -952,6 +1004,7 @@ sap.ui.define([
       // 10. Active filter indicators and chips
       const hasCatFilter = colCat !== "ALL";
       const hasTypeFilter = colType !== "ALL";
+      const hasAccountTypeFilter = colAccountType !== "ALL";
       const hasOrderIdFilter = !!colOrderId;
       const hasDocIdFilter = !!colDocId;
       const hasPostedDateFilter = !!colPostedDate;
@@ -966,6 +1019,7 @@ sap.ui.define([
 
       let colFilterCount = 0;
       if (hasTypeFilter) colFilterCount++;
+      if (hasAccountTypeFilter) colFilterCount++;
       if (hasOrderIdFilter) colFilterCount++;
       if (hasDocIdFilter) colFilterCount++;
       if (hasPostedDateFilter) colFilterCount++;
@@ -1013,6 +1067,9 @@ sap.ui.define([
       }
       if (hasTypeFilter) {
         activeChips.push({ filterKey: "type", label: `Type: ${colType}` });
+      }
+      if (hasAccountTypeFilter) {
+        activeChips.push({ filterKey: "accountType", label: `Account Type: ${colAccountType}` });
       }
       if (hasOrderIdFilter) {
         activeChips.push({ filterKey: "orderId", label: `Order ID: ${colOrderId}` });
@@ -1166,6 +1223,7 @@ sap.ui.define([
       const fields = [
         "categoryLabel",
         "transactionType",
+        "accountType",
         "orderId",
         "documentId",
         "postedDate",
@@ -1191,6 +1249,7 @@ sap.ui.define([
 
     onSortCategory() { this.onSort("categoryLabel"); },
     onSortType() { this.onSort("transactionType"); },
+    onSortAccountType() { this.onSort("accountType"); },
     onSortOrderId() { this.onSort("orderId"); },
     onSortDocumentId() { this.onSort("documentId"); },
     onSortPostedDate() { this.onSort("postedDate"); },
@@ -1258,6 +1317,7 @@ sap.ui.define([
       model.setProperty("/colFilter_category", "ALL");
       model.setProperty("/categoryFilter", "ALL");
       model.setProperty("/colFilter_type", "ALL");
+      model.setProperty("/colFilter_accountType", "ALL");
       model.setProperty("/colFilter_orderId", "");
       model.setProperty("/colFilter_documentId", "");
       model.setProperty("/colFilter_postedDate", "");
@@ -1295,6 +1355,7 @@ sap.ui.define([
         "Category": row.categoryLabel || row.category || "",
         "Category Code": row.category || "",
         "Type": row.transactionType || "",
+        "Account Type": row.accountType || "",
         "Order ID": row.orderId || "",
         "Amazon Document": row.documentId || "",
         "Fin Event Group": row.finEventGroup || "",
@@ -1367,6 +1428,7 @@ sap.ui.define([
         "Category": row.categoryLabel || row.category || "",
         "Category Code": row.category || "",
         "Type": row.transactionType || "",
+        "Account Type": row.accountType || "",
         "Order ID": row.orderId || "",
         "Amazon Document": row.documentId || "",
         "Fin Event Group": row.finEventGroup || "",
@@ -1412,6 +1474,7 @@ sap.ui.define([
         "Category": row.categoryLabel || row.category || "",
         "Category Code": row.category || "",
         "Type": row.transactionType || "",
+        "Account Type": row.accountType || "",
         "Order ID": row.orderId || "",
         "Amazon Document": row.documentId || "",
         "Fin Event Group": row.finEventGroup || "",
@@ -1513,6 +1576,7 @@ sap.ui.define([
           s4Amount: e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"],
           difference: (e["Amazon Amount"] !== null && (e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"]) !== null) ? Number((e["Amazon Amount"] - (e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"])).toFixed(2)) : null,
           currency: e.Currency,
+          accountType: e["Account Type"] || e.accountType || "",
           orderId: e["Order ID"],
           documentId: e["Amazon Document"],
           finEventGroup: e.FinEVENTGroup || e["FinEVENTGroup"] || "",
@@ -1682,7 +1746,7 @@ sap.ui.define([
         // 1. Shipment KBIs
         // ==========================================
         {
-          section: "Shipment KBIs",
+          section: "Sales Order",
           group: "Amazon",
           metric: "1. Released Shipment",
           count: releasedShipment.count,
@@ -1694,7 +1758,7 @@ sap.ui.define([
           criteria: "TransactionType = 'Shipment' AND TransactionStatus = 'RELEASED'"
         },
         {
-          section: "Shipment KBIs",
+          section: "Sales Order",
           group: "Amazon",
           metric: "2. Deferred Shipment",
           count: deferredShipment.count,
@@ -1706,7 +1770,7 @@ sap.ui.define([
           criteria: "TransactionType = 'Shipment' AND TransactionStatus = 'DEFERRED'"
         },
         {
-          section: "Shipment KBIs",
+          section: "Sales Order",
           group: "Amazon",
           metric: "3. Deferred Released Shipment",
           count: deferredReleasedShipment.count,
@@ -1718,7 +1782,7 @@ sap.ui.define([
           criteria: "TransactionType = 'Shipment' AND TransactionStatus = 'DEFERRED_RELEASED'"
         },
         {
-          section: "Shipment KBIs",
+          section: "Sales Order",
           group: "SAP",
           metric: "4. Total Sales Orders",
           count: allOrders.count,
@@ -1730,7 +1794,7 @@ sap.ui.define([
           criteria: "All matching Amazon sales orders in S/4HANA (PurchaseOrderByCustomer)"
         },
         {
-          section: "Shipment KBIs",
+          section: "Sales Order",
           group: "SAP",
           metric: "5. Completed Sales Orders",
           count: completedOrders.count,
@@ -1742,7 +1806,7 @@ sap.ui.define([
           criteria: "OverallSDProcessStatus = 'C' (Completed sales orders)"
         },
         {
-          section: "Shipment KBIs",
+          section: "Sales Order",
           group: "SAP",
           metric: "6. Open Sales Orders",
           count: openOrders.count,
@@ -1754,7 +1818,7 @@ sap.ui.define([
           criteria: "OverallSDProcessStatus = 'A' (Open sales orders)"
         },
         {
-          section: "Shipment KBIs",
+          section: "Sales Order",
           group: "S/4 Exception",
           metric: "7. Blocked Sales Order (62)",
           count: deliveryBlocked.count,
@@ -1766,7 +1830,7 @@ sap.ui.define([
           criteria: "Sales order has delivery block reason 62 (DeliveryBlockReason = '62')"
         },
         {
-          section: "Shipment KBIs",
+          section: "Sales Order",
           group: "S/4 Exception",
           metric: "8. Sales Order Amount Mismatch",
           count: soMismatch.count,
@@ -1778,7 +1842,7 @@ sap.ui.define([
           criteria: `Shipment found in S/4 but Amazon totalAmount != S/4 TotalNetAmount (Amazon Amount: ${this._amountFormat.format(soMismatch.amazonAmount)} ${soMismatch.currency} | SAP Amount: ${this._amountFormat.format(soMismatch.s4Amount)} ${soMismatch.currency} | Difference: ${soMismatch.difference >= 0 ? "+" : ""}${this._amountFormat.format(soMismatch.difference)} ${soMismatch.currency})`
         },
         {
-          section: "Shipment KBIs",
+          section: "Sales Order",
           group: "S/4 Exception",
           metric: "9. Missing Sales Order",
           count: missingSalesOrder.count,
@@ -1791,10 +1855,10 @@ sap.ui.define([
         },
 
         // ==========================================
-        // 2. Refund KBIs
+        // 2. Credit Memo Request
         // ==========================================
         {
-          section: "Refund KBIs",
+          section: "Credit Memo Request",
           group: "Amazon",
           metric: "1. Released Refund",
           count: releasedRefund.count,
@@ -1806,7 +1870,7 @@ sap.ui.define([
           criteria: "TransactionType = 'Refund' AND TransactionStatus = 'RELEASED'"
         },
         {
-          section: "Refund KBIs",
+          section: "Credit Memo Request",
           group: "Amazon",
           metric: "2. Deferred Refund",
           count: deferredRefund.count,
@@ -1818,7 +1882,7 @@ sap.ui.define([
           criteria: "TransactionType = 'Refund' AND TransactionStatus = 'DEFERRED'"
         },
         {
-          section: "Refund KBIs",
+          section: "Credit Memo Request",
           group: "Amazon",
           metric: "3. Deferred Released Refund",
           count: deferredReleasedRefund.count,
@@ -1830,7 +1894,7 @@ sap.ui.define([
           criteria: "TransactionType = 'Refund' AND TransactionStatus = 'DEFERRED_RELEASED'"
         },
         {
-          section: "Refund KBIs",
+          section: "Credit Memo Request",
           group: "SAP",
           metric: "4. Total Credit Memo Requests",
           count: allCreditMemos.count,
@@ -1842,7 +1906,7 @@ sap.ui.define([
           criteria: "All matching Amazon Credit Memo Requests (ZCR) in S/4HANA (REFUND_ID)"
         },
         {
-          section: "Refund KBIs",
+          section: "Credit Memo Request",
           group: "SAP",
           metric: "5. Completed Credit Memo Requests",
           count: completedCreditMemos.count,
@@ -1854,7 +1918,7 @@ sap.ui.define([
           criteria: "OverallSDProcessStatus = 'C' (Completed Credit Memo Requests in S/4HANA)"
         },
         {
-          section: "Refund KBIs",
+          section: "Credit Memo Request",
           group: "SAP",
           metric: "6. Open Credit Memo Requests",
           count: openCreditMemos.count,
@@ -1866,7 +1930,7 @@ sap.ui.define([
           criteria: "OverallSDProcessStatus = 'A' (Open Credit Memo Requests in S/4HANA)"
         },
         {
-          section: "Refund KBIs",
+          section: "Credit Memo Request",
           group: "S/4 Exception",
           metric: "7. Blocked Credit Memo (02)",
           count: billingBlocked.count,
@@ -1878,7 +1942,7 @@ sap.ui.define([
           criteria: "Credit memo request has billing block reason 02 (HeaderBillingBlockReason = '02')"
         },
         {
-          section: "Refund KBIs",
+          section: "Credit Memo Request",
           group: "S/4 Exception",
           metric: "8. Credit Memo Amount Mismatch",
           count: cmMismatch.count,
@@ -1890,7 +1954,7 @@ sap.ui.define([
           criteria: `Refund found in S/4 but Amazon totalAmount != S/4 TotalNetAmount (Amazon Amount: ${this._amountFormat.format(cmMismatch.amazonAmount)} ${cmMismatch.currency} | SAP Amount: ${this._amountFormat.format(cmMismatch.s4Amount)} ${cmMismatch.currency} | Difference: ${cmMismatch.difference >= 0 ? "+" : ""}${this._amountFormat.format(cmMismatch.difference)} ${cmMismatch.currency})`
         },
         {
-          section: "Refund KBIs",
+          section: "Credit Memo Request",
           group: "S/4 Exception",
           metric: "9. Missing Credit Memo",
           count: missingCreditMemo.count,
@@ -1903,10 +1967,10 @@ sap.ui.define([
         },
 
         // ==========================================
-        // 3. Payment (DG) KBIs
+        // 3. Payment
         // ==========================================
         {
-          section: "Payment (DG) KBIs",
+          section: "Payment",
           group: "S/4 Payment",
           metric: "1. Total S/4 Payment DG",
           count: allDg.count,
@@ -1918,7 +1982,7 @@ sap.ui.define([
           criteria: "All S/4 DG payment documents for this date"
         },
         {
-          section: "Payment (DG) KBIs",
+          section: "Payment",
           group: "S/4 Payment",
           metric: "2. Cleared Payment DG",
           count: clearedDg.count,
@@ -1930,7 +1994,7 @@ sap.ui.define([
           criteria: "DG documents where ClearingDate is not null"
         },
         {
-          section: "Payment (DG) KBIs",
+          section: "Payment",
           group: "S/4 Payment",
           metric: "3. Open Payment DG",
           count: openDg.count,
@@ -1956,6 +2020,7 @@ sap.ui.define([
         { label: "Difference", property: "difference", type: EdmType.Number, scale: 2, width: 14 },
         { label: "Currency", property: "currency", type: EdmType.String, width: 10 },
         { label: "Order ID", property: "orderId", type: EdmType.String, width: 22 },
+        { label: "Account Type", property: "accountType", type: EdmType.String, width: 16 },
         { label: "Amazon Document", property: "documentId", type: EdmType.String, width: 22 },
         { label: "Fin Event Group", property: "finEventGroup", type: EdmType.String, width: 20 },
         { label: "Settlement", property: "settlement", type: EdmType.String, width: 18 },
@@ -1987,6 +2052,7 @@ sap.ui.define([
         { label: "Category", property: "categoryLabel", type: EdmType.String, width: 20 },
         { label: "Category code", property: "category", type: EdmType.String, width: 18 },
         { label: "Type", property: "transactionType", type: EdmType.String, width: 12 },
+        { label: "Account Type", property: "accountType", type: EdmType.String, width: 16 },
         { label: "Order ID", property: "orderId", type: EdmType.String, width: 22 },
         { label: "Amazon document", property: "documentId", type: EdmType.String, width: 22 },
         { label: "Fin Event Group", property: "finEventGroup", type: EdmType.String, width: 20 },
@@ -2064,9 +2130,12 @@ sap.ui.define([
         model.setProperty("/colFilter_category", next);
         model.setProperty("/categoryFilter", next);
         this._applyCategoryFilter();
-      }
-      if (categoryLabel) {
-        MessageToast.show(`Filtered: ${categoryLabel}`);
+
+        if (next === "ALL") {
+          MessageToast.show("Filter cleared: Showing all records");
+        } else if (categoryLabel) {
+          MessageToast.show(`Filtered: ${categoryLabel}`);
+        }
       }
     },
 

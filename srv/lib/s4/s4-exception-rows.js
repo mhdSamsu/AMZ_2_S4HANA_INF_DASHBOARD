@@ -83,6 +83,11 @@ export function buildAmazonS4ExceptionRows(
       tx?.settlementId ||
       tx?.settlement ||
       '';
+    const accountType = String(
+      tx?.sellingPartnerMetadata?.accountType ??
+      tx?.accountType ??
+      ''
+    ).trim();
 
     if (type !== 'SHIPMENT' && type !== 'REFUND') {
       rows.push(
@@ -100,7 +105,8 @@ export function buildAmazonS4ExceptionRows(
           s4Document: '',
           s4DocumentDate: '',
           finEventGroup,
-          settlement
+          settlement,
+          accountType
         })
       );
       continue;
@@ -126,7 +132,8 @@ export function buildAmazonS4ExceptionRows(
             s4Document: '',
             s4DocumentDate: '',
             finEventGroup,
-            settlement
+            settlement,
+            accountType
           })
         );
         continue;
@@ -149,7 +156,8 @@ export function buildAmazonS4ExceptionRows(
             s4Document: s4.salesOrder || '',
             s4DocumentDate: s4.documentDate || '',
             finEventGroup,
-            settlement
+            settlement,
+            accountType
           })
         );
       }
@@ -170,7 +178,8 @@ export function buildAmazonS4ExceptionRows(
             s4Document: s4.salesOrder || '',
             s4DocumentDate: s4.documentDate || '',
             finEventGroup,
-            settlement
+            settlement,
+            accountType
           })
         );
       }
@@ -190,7 +199,8 @@ export function buildAmazonS4ExceptionRows(
             s4Document: s4.salesOrder || '',
             s4DocumentDate: s4.documentDate || '',
             finEventGroup,
-            settlement
+            settlement,
+            accountType
           })
         );
       }
@@ -215,7 +225,8 @@ export function buildAmazonS4ExceptionRows(
           s4Document: '',
           s4DocumentDate: '',
           finEventGroup,
-          settlement
+          settlement,
+          accountType
         })
       );
       continue;
@@ -238,7 +249,8 @@ export function buildAmazonS4ExceptionRows(
           s4Document: s4.creditMemoRequest || '',
           s4DocumentDate: s4.documentDate || '',
           finEventGroup,
-          settlement
+          settlement,
+          accountType
         })
       );
     }
@@ -259,7 +271,8 @@ export function buildAmazonS4ExceptionRows(
           s4Document: s4.creditMemoRequest || '',
           s4DocumentDate: s4.documentDate || '',
           finEventGroup,
-          settlement
+          settlement,
+          accountType
         })
       );
     }
@@ -279,7 +292,8 @@ export function buildAmazonS4ExceptionRows(
           s4Document: s4.creditMemoRequest || '',
           s4DocumentDate: s4.documentDate || '',
           finEventGroup,
-          settlement
+          settlement,
+          accountType
         })
       );
     }
@@ -463,6 +477,7 @@ function emptyKpiSlice() {
 function exceptionRow(row) {
   return {
     ...row,
+    accountType: String(row.accountType || ''),
     categoryLabel: EXCEPTION_CATEGORY_LABEL[row.category] || row.category,
     amazonAmount: Number((Number(row.amazonAmount) || 0).toFixed(2)),
     s4Amount: Number((Number(row.s4Amount) || 0).toFixed(2)),

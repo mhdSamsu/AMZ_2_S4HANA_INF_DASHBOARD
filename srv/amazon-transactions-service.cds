@@ -290,6 +290,7 @@ service AmazonTransactionsService @(
     s4DocumentDate    : String;
     finEventGroup     : String;
     settlement        : String;
+    accountType       : String;
     shippingAddress   : ShippingAddress;
   }
 

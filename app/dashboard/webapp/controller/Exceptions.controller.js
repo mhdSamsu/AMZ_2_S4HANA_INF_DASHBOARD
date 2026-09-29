@@ -55,6 +55,32 @@ sap.ui.define([
       // Data is loaded when Go is clicked
     },
 
+    onAfterRendering() {
+      // Attach click delegates to summary chip cards so clicking anywhere on the card toggles the filter
+      const chipMappings = [
+        { id: "excChipMatched", fn: "onFilterMatched" },
+        { id: "excChipAmountMismatch", fn: "onFilterAmountMismatch" },
+        { id: "excChipMissingOrder", fn: "onFilterMissingOrder" },
+        { id: "excChipMissingRefund", fn: "onFilterMissingRefund" },
+        { id: "excChipBlockedOrder", fn: "onFilterBlockedOrder" },
+        { id: "excChipBlockedRefund", fn: "onFilterBlockedRefund" }
+      ];
+      chipMappings.forEach((c) => {
+        const ctrl = this.byId(c.id);
+        if (ctrl && !ctrl._chipDelegateAttached) {
+          ctrl._chipDelegateAttached = true;
+          ctrl.addEventDelegate({
+            onclick: (oEvent) => {
+              if (oEvent.target && oEvent.target.closest && oEvent.target.closest(".amzChipFilterBtn")) {
+                return;
+              }
+              this[c.fn]();
+            }
+          }, this);
+        }
+      });
+    },
+
     onNavBack() {
       this.getOwnerComponent().getRouter().navTo("dashboard");
     },
@@ -136,6 +162,7 @@ sap.ui.define([
         { label: "Category", property: "categoryLabel", type: EdmType.String, width: 18 },
         { label: "Category code", property: "category", type: EdmType.String, width: 18 },
         { label: "Type", property: "transactionType", type: EdmType.String, width: 12 },
+        { label: "Account Type", property: "accountType", type: EdmType.String, width: 16 },
         { label: "Order ID", property: "orderId", type: EdmType.String, width: 22 },
         { label: "Amazon document", property: "documentId", type: EdmType.String, width: 22 },
         { label: "Fin Event Group", property: "finEventGroup", type: EdmType.String, width: 24 },
@@ -223,6 +250,14 @@ sap.ui.define([
         "/visibleCountDisplay",
         `${this._intFormat.format(visible.length)} row${visible.length === 1 ? "" : "s"}`
       );
+
+      // Active state flags for the KPI chips
+      model.setProperty("/isMatchedActive", filter === "MATCHED");
+      model.setProperty("/isMismatchActive", filter === "AMOUNT_MISMATCH");
+      model.setProperty("/isMissingOrderActive", filter === "MISSING_ORDER");
+      model.setProperty("/isMissingRefundActive", filter === "MISSING_REFUND");
+      model.setProperty("/isBlockedOrderActive", filter === "BLOCKED_ORDER");
+      model.setProperty("/isBlockedRefundActive", filter === "BLOCKED_REFUND");
     },
 
     _formatPostedDatePst(value) {
@@ -474,6 +509,37 @@ sap.ui.define([
         );
       } catch {
         return body?.slice(0, 180) || `HTTP ${status}`;
+      }
+    },
+
+    onFilterMatched() { this._toggleCategoryFilter("MATCHED"); },
+    onFilterAmountMismatch() { this._toggleCategoryFilter("AMOUNT_MISMATCH"); },
+    onFilterMissingOrder() { this._toggleCategoryFilter("MISSING_ORDER"); },
+    onFilterMissingRefund() { this._toggleCategoryFilter("MISSING_REFUND"); },
+    onFilterBlockedOrder() { this._toggleCategoryFilter("BLOCKED_ORDER"); },
+    onFilterBlockedRefund() { this._toggleCategoryFilter("BLOCKED_REFUND"); },
+
+    _toggleCategoryFilter(catKey) {
+      const model = this.getView().getModel("exceptions");
+      if (!model) return;
+      const current = model.getProperty("/categoryFilter");
+      const next = current === catKey ? "ALL" : catKey;
+      model.setProperty("/categoryFilter", next);
+      this._applyCategoryFilter();
+
+      const catLabels = {
+        MATCHED: "Matched",
+        AMOUNT_MISMATCH: "Amount Mismatch",
+        MISSING_ORDER: "Missing Order",
+        MISSING_REFUND: "Missing Refund",
+        BLOCKED_ORDER: "Blocked Order (62)",
+        BLOCKED_REFUND: "Blocked Refund (02)"
+      };
+
+      if (next === "ALL") {
+        MessageToast.show("Filter cleared: Showing all records");
+      } else {
+        MessageToast.show(`Filtered: ${catLabels[catKey] || catKey}`);
       }
     }
   });

@@ -15,7 +15,7 @@ import {
   mapErrorToCds as sharedMapErrorToCds
 } from './lib/shared/error-mapping.js';
 
-export { sanitizeErrorMessageForLog };
+export { sanitizeErrorMessageForLog, handleGetOrderShippingAddress };
 
 const LOG = cds.log('amazon-transactions');
 
@@ -286,7 +286,7 @@ async function handleCheckConnections(_req) {
   };
 }
 
-async function handleGetOrderShippingAddress(req) {
+async function handleGetOrderShippingAddress(req, servicesOverride = null) {
   const orderId = String(req.data?.orderId || '').trim();
   if (!orderId) {
     return {
@@ -297,52 +297,73 @@ async function handleGetOrderShippingAddress(req) {
   }
 
   try {
-    const services = await getServices();
+    const services = servicesOverride || await getServices();
     const { config, spApiClient: client, ordersApi } = services;
-    const ordersPath = config.spApi.ordersPath || '/orders/2026-01-01/orders';
+    const ordersPath = config?.spApi?.ordersPath || '/orders/2026-01-01/orders';
 
     let rawAddress = null;
-    let orderStatus = 'RESOLVED';
-    let orderMessage = '';
+    let orderStatus = 'UNAVAILABLE';
+    let orderMessage = 'Shipping address unavailable for this order';
+
+    const hasAddressContent = (addr) => {
+      if (!addr || typeof addr !== 'object') return false;
+      return Object.values(addr).some(
+        (val) => val !== null && val !== undefined && String(val).trim() !== ''
+      );
+    };
 
     try {
       const response = await client.get(`${ordersPath}/${encodeURIComponent(orderId)}`, {
         query: { includedData: ['RECIPIENT'] }
       });
       const order = response?.order || response?.payload?.order || response?.payload || response;
-      rawAddress =
+      const candidateAddress =
         order?.recipient?.deliveryAddress ||
         order?.shippingAddress ||
         order?.ShippingAddress ||
         null;
+      if (hasAddressContent(candidateAddress)) {
+        rawAddress = candidateAddress;
+        orderStatus = 'RESOLVED';
+        orderMessage = '';
+      }
     } catch (apiErr) {
       if (apiErr?.statusCode === 404) {
         orderStatus = 'UNAVAILABLE';
         orderMessage = 'Order not found in Amazon SP-API';
+      } else if (apiErr?.statusCode === 403) {
+        orderStatus = 'UNAVAILABLE';
+        orderMessage = 'Access denied — Direct-to-Consumer Shipping role required to view address';
       } else {
         orderStatus = 'ERROR';
         orderMessage = apiErr.message || 'Error fetching order';
       }
     }
 
-    if (!rawAddress) {
+    if (!rawAddress && ordersApi) {
       // Fallback: try singleton ordersApi if direct lookup had alternative structure
       try {
         const { addresses } = await ordersApi.getShippingAddressesByOrderIds([orderId]);
-        const info = addresses.get(orderId);
-        if (info?.address) {
+        const info = addresses?.get(orderId);
+        if (info?.address && hasAddressContent(info.address)) {
           rawAddress = info.address;
-          orderStatus = info.status || 'RESOLVED';
+          orderStatus = 'RESOLVED';
+          orderMessage = '';
+        } else if (info?.status) {
+          orderStatus = info.status === 'RESOLVED' ? 'UNAVAILABLE' : info.status;
+          if (info.message) {
+            orderMessage = info.message;
+          }
         }
       } catch (fallbackErr) {
         // quiet fallback
       }
     }
 
-    if (!rawAddress) {
+    if (!rawAddress || !hasAddressContent(rawAddress)) {
       return {
         orderId,
-        shippingAddressStatus: orderStatus || 'UNAVAILABLE',
+        shippingAddressStatus: orderStatus === 'RESOLVED' ? 'UNAVAILABLE' : (orderStatus || 'UNAVAILABLE'),
         shippingAddressMessage: orderMessage || 'Shipping address unavailable for this order'
       };
     }

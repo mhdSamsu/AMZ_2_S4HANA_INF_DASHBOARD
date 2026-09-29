@@ -220,6 +220,26 @@ describe('buildAmazonS4ExceptionRows', () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].transactionStatus, 'DEFERRED_RELEASED');
   });
+
+  it('populates accountType from sellingPartnerMetadata or root field', () => {
+    const rows = buildAmazonS4ExceptionRows(
+      [
+        shipmentTx({
+          transactionId: 'ship-acct-1',
+          sellingPartnerMetadata: { accountType: 'Standard Orders' }
+        }),
+        refundTx({
+          transactionId: 'ref-acct-2',
+          accountType: 'Invoiced'
+        })
+      ],
+      [],
+      []
+    );
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].accountType, 'Standard Orders');
+    assert.equal(rows[1].accountType, 'Invoiced');
+  });
 });
 
 describe('aggregateAmountMismatchKpis', () => {
