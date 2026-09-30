@@ -31,7 +31,11 @@ import { AddressResolver } from '../address/address-resolver.js';
 import { S4SalesOrderApi } from '../s4/s4-sales-order-api.js';
 import { S4CreditMemoApi } from '../s4/s4-credit-memo-api.js';
 import { S4PaymentPostingApi } from '../s4/s4-payment-posting-api.js';
-import { validateListTransactionsParams } from './validate-params.js';
+import {
+  validateListTransactionsParams,
+  validateListFinancialEventGroupsParams,
+  validateStandardListTransactionsParams
+} from './validate-params.js';
 import {
   createTransactionKeepFilter,
   enrichTransactions,
@@ -93,7 +97,8 @@ function createServices() {
       timezone: config.timezone || null,
       financesApi: new FinancesApi(client, {
         maxPages: config.spApi.maxTransactionPages,
-        financesTransactionsPath: config.spApi.financesTransactionsPath
+        financesTransactionsPath: config.spApi.financesTransactionsPath,
+        financialEventGroupsPath: config.spApi.financialEventGroupsPath
       }),
       addressResolver: new AddressResolver({
         ordersApi,
@@ -506,3 +511,41 @@ function clampPostedRangeToAmazon(postedAfter, postedBefore) {
     postedBefore: before.toISOString()
   };
 }
+
+/**
+ * SP-API Finances v0 — listFinancialEventGroups.
+ * @param {object} params
+ * @param {object} [servicesOverride]
+ * @returns {Promise<object>}
+ */
+export async function listFinancialEventGroups(params = {}, servicesOverride = null) {
+  const services = servicesOverride || await getServices();
+  const validated = validateListFinancialEventGroupsParams(params, {
+    timeZone: services.timezone
+  });
+  return services.financesApi.listFinancialEventGroups(validated);
+}
+
+/**
+ * Standard Amazon SP-API Finances v2024-06-19 — listTransactions.
+ * Direct pass-through without address enrichment or S/4 matching.
+ * @param {object} params
+ * @param {object} [servicesOverride]
+ * @returns {Promise<object>} — SP-API ListTransactionsResponse ({ payload: { transactions, nextToken } })
+ */
+export async function getStandardTransactions(params = {}, servicesOverride = null) {
+  const services = servicesOverride || await getServices();
+  const validated = validateStandardListTransactionsParams(params, {
+    timeZone: services.timezone
+  });
+  const result = await services.financesApi.listTransactions(validated);
+  return {
+    payload: {
+      transactions: result.payload?.transactions ?? result.transactions ?? [],
+      nextToken: result.payload?.nextToken ?? result.nextToken ?? null
+    },
+    ...(result.errors ? { errors: result.errors } : {})
+  };
+}
+
+

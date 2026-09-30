@@ -52,6 +52,42 @@ GET /odata/v4/amazon-transactions/listTransactionsWithShippingAddress(
 - `Accept: application/xml` (or `?$format=xml`) → XML with root **`ListTransactionsResult`** (works with default **`slim`**)  
 - XML conversion is **skipped** only for enrich calls with `responseDetail='full'` (too large), or when `XML_ACCEPT_ENRICH=false`
 
+**Amazon SP-API Finances `listFinancialEventGroups`**
+
+Pass-through of Amazon SP-API Finances v0 `listFinancialEventGroups` preserving standard Amazon SP-API request parameters and response payload structure:
+
+```
+GET /odata/v4/amazon-transactions/listFinancialEventGroups(
+  MaxResultsPerPage=10,
+  FinancialEventGroupStartedAfter='2026-08-01T00:00:00Z',
+  FinancialEventGroupStartedBefore='2026-08-15T00:00:00Z'
+)
+```
+
+- **Parameters**: `MaxResultsPerPage` (1..100, default 10), `FinancialEventGroupStartedBefore` (ISO 8601), `FinancialEventGroupStartedAfter` (ISO 8601), `NextToken`.
+- **Response**: `ListFinancialEventGroupsResponse` (`{ payload: { NextToken, FinancialEventGroupList }, errors }`).
+- **Accept**: `application/xml` → XML root **`ListFinancialEventGroupsResponse`**; default JSON.
+- **Reference**: [Amazon SP-API Finances listFinancialEventGroups](https://developer-docs.amazon/sp-api/reference/listfinancialeventgroups)
+
+**Amazon SP-API Finances `listTransactions` / `listTransaction`**
+
+Pass-through of standard Amazon SP-API Finances v2024-06-19 `listTransactions` without address enrichment or S/4 matching, returning the standard Amazon SP-API payload:
+
+```
+GET /odata/v4/amazon-transactions/listTransactions(
+  postedAfter='2026-08-01T00:00:00Z',
+  postedBefore='2026-08-15T00:00:00Z',
+  marketplaceId='ATVPDKIKX0DER',
+  transactionStatus='RELEASED'
+)
+```
+
+- **Operations**: `listTransactions` and `listTransaction` (singular alias).
+- **Parameters**: `postedAfter` (ISO 8601), `postedBefore` (ISO 8601), `marketplaceId`, `transactionStatus` (`DEFERRED`, `RELEASED`, `DEFERRED_RELEASED`), `relatedIdentifierName`, `relatedIdentifierValue`, `nextToken`.
+- **Response**: `ListTransactionsResponse` (`{ payload: { transactions, nextToken }, errors }`).
+- **Accept**: `application/xml` → XML root **`ListTransactionsResponse`**; default JSON.
+- **Reference**: [Amazon SP-API Finances API v2024-06-19 Reference](https://developer-docs.amazon.com/sp-api/docs/finances-api-v2024-06-19-reference)
+
 **Delta Finances catch-up** (same parameters and response shape). Returns only Shipment / Refund rows that are **not** yet complete in S/4HANA:
 
 ```
