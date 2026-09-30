@@ -11,6 +11,7 @@ import {
   s4BatchGet,
   unwrapODataResults
 } from './s4-http.js';
+import { toDocumentDate } from './s4-odata-dates.js';
 
 export class S4CreditMemoApi {
   #config;
@@ -46,7 +47,7 @@ export class S4CreditMemoApi {
       const chunk = filterParts.slice(i, i + batchSize);
       queries.push({
         $format: 'json',
-        $select: poField,
+        $select: `CreditMemoRequest,${poField},TotalNetAmount,TransactionCurrency,HeaderBillingBlockReason,OverallSDProcessStatus,CreditMemoRequestDate,CreationDate`,
         $filter: chunk.join(' or ')
       });
     }
@@ -90,11 +91,31 @@ export function buildRefundLookupFilter(refundIds, poField) {
 function mapCreditMemo(row, poField) {
   const customerReference = row?.[poField] ?? null;
   return {
+    creditMemoRequest:
+      row?.CreditMemoRequest != null ? String(row.CreditMemoRequest) : null,
     customerReference:
       customerReference === undefined || customerReference === null
         ? ''
-        : String(customerReference)
+        : String(customerReference),
+    documentDate: toDocumentDate(row?.CreditMemoRequestDate ?? row?.CreationDate),
+    totalAmount: toAmount(row?.TotalNetAmount),
+    currency:
+      row?.TransactionCurrency != null && row.TransactionCurrency !== ''
+        ? String(row.TransactionCurrency)
+        : 'USD',
+    headerBillingBlockReason:
+      row?.HeaderBillingBlockReason != null ? String(row.HeaderBillingBlockReason) : '',
+    overallSDProcessStatus:
+      row?.OverallSDProcessStatus != null ? String(row.OverallSDProcessStatus) : ''
   };
+}
+
+function toAmount(value) {
+  if (value == null || value === '') {
+    return 0;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
 }
 
 function wrapS4Error(error, label) {

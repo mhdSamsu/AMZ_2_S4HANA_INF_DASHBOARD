@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Validate listTransactions / listMissing query parameters before calling Amazon.
+ * Validate listTransactions / listDelta query parameters before calling Amazon.
  * Mirrors SP-API rules so callers get early CAP errors (400) instead of SP-API noise.
  * Also normalizes addressSource (default orders) and responseDetail (default slim).
  * Date-times without an offset use the request timezone when provided; else UTC.
@@ -18,6 +18,7 @@ import {
   isValidResponseDetail,
   normalizeResponseDetail
 } from './enrich-transactions.js';
+import { validationError } from '../shared/app-error.js';
 
 const TRANSACTION_STATUSES = new Set(['DEFERRED', 'RELEASED']);
 const RELATED_IDENTIFIER_NAMES = new Set(['ORDER_ID', 'FINANCIAL_EVENT_GROUP_ID']);
@@ -69,7 +70,17 @@ export function validateListTransactionsParams(params = {}, options = {}) {
   }
 
   const after = postedAfter ? parseIsoDate(postedAfter, 'postedAfter', timeZone) : null;
-  const before = postedBefore ? parseIsoDate(postedBefore, 'postedBefore', timeZone) : null;
+  let before = postedBefore ? parseIsoDate(postedBefore, 'postedBefore', timeZone) : null;
+
+  // Amazon requires timestamps more than two minutes in the past.
+  // Clamp postedBefore if later than two minutes ago to avoid race conditions.
+  const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
+  if (after && after.getTime() > twoMinutesAgo) {
+    throw validationError('postedAfter must be more than two minutes before the request time.');
+  }
+  if (before && before.getTime() > twoMinutesAgo) {
+    before = new Date(twoMinutesAgo);
+  }
 
   if (after && before && before <= after) {
     throw validationError('postedBefore must be later than postedAfter.');
@@ -82,15 +93,6 @@ export function validateListTransactionsParams(params = {}, options = {}) {
         `postedAfter and postedBefore must be at most ${MAX_RANGE_DAYS} days apart.`
       );
     }
-  }
-
-  // Amazon requires timestamps more than two minutes in the past
-  const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
-  if (after && after.getTime() > twoMinutesAgo) {
-    throw validationError('postedAfter must be more than two minutes before the request time.');
-  }
-  if (before && before.getTime() > twoMinutesAgo) {
-    throw validationError('postedBefore must be more than two minutes before the request time.');
   }
 
   if (transactionStatus && !TRANSACTION_STATUSES.has(transactionStatus)) {
@@ -226,11 +228,4 @@ function parseIsoDate(value, field, timeZone) {
     );
   }
   return date;
-}
-
-function validationError(message) {
-  return Object.assign(new Error(message), {
-    statusCode: 400,
-    code: 'VALIDATION_ERROR'
-  });
 }

@@ -21,7 +21,7 @@ Address enrichment (default: **`orders`**):
 | `srv/lib/amazon/orders-api.js` | getOrder + 800-call pause + 429 counter reset |
 | `srv/lib/amazon/orders-report-api.js` | create / poll / download / parse orders report |
 | `srv/lib/amazon/finances-api.js` | listTransactions paging |
-| `srv/lib/s4/s4-sales-order-match.js` | Missing-tx match keys (Shipment / Refund) |
+| `srv/lib/s4/s4-sales-order-match.js` | Delta-tx match keys (Shipment / Refund) |
 | `srv/lib/http/xml-accept-middleware.js` | Accept XML → convert (skip `responseDetail=full`) |
 | `srv/server.js` | compression, `/health`, XML middleware |
 
@@ -52,10 +52,10 @@ GET /odata/v4/amazon-transactions/listTransactionsWithShippingAddress(
 - `Accept: application/xml` (or `?$format=xml`) → XML with root **`ListTransactionsResult`** (works with default **`slim`**)  
 - XML conversion is **skipped** only for enrich calls with `responseDetail='full'` (too large), or when `XML_ACCEPT_ENRICH=false`
 
-**Missing / delayed Finances catch-up** (same parameters and response shape). Returns only Shipment / Refund rows that are **not** yet complete in S/4HANA:
+**Delta Finances catch-up** (same parameters and response shape). Returns only Shipment / Refund rows that are **not** yet complete in S/4HANA:
 
 ```
-GET /odata/v4/amazon-transactions/listMissingTransactionsWithShippingAddress(
+GET /odata/v4/amazon-transactions/listDeltaTransactionsWithShippingAddress(
   postedAfter='2026-07-27T00:00:00-07:00',
   postedBefore='2026-07-30T00:00:00-07:00',
   marketplaceId='ATVPDKIKX0DER',
@@ -76,6 +76,111 @@ Requires BTP destination **`S425_ODATA`** (or `S4_DESTINATION`). S/4 OData is ca
 | --- | --- | --- |
 | `A_SalesOrder` | `/sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder` | Shipment match |
 | `A_CreditMemoRequest` | `/sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV/A_CreditMemoRequest` | Refund match |
+
+**S/4HANA as-is (Accelerator Hub style)** — CAP service at `/odata/v4/s4hana` (scope **`S4Hana.Read`**). Exposes the same entity sets as [Sales Order (A2X)](https://api.sap.com/api/API_SALES_ORDER_SRV) and [Credit Memo Request (A2X)](https://api.sap.com/api/API_CREDIT_MEMO_REQUEST_SRV) on destination `S425_ODATA`. Use standard OData `$filter` / `$select` / `$top` — no Amazon enrichment; credentials stay server-side.
+
+```
+GET /odata/v4/s4hana/A_SalesOrder
+  ?$filter=PurchaseOrderByCustomer eq '111-2222222-3333333-X1Y2Z3'
+  &$select=SalesOrder,PurchaseOrderByCustomer
+  &$top=10
+
+GET /odata/v4/s4hana/A_SalesOrder('60001234')
+  ?$select=SalesOrder,PurchaseOrderByCustomer,SoldToParty
+
+GET /odata/v4/s4hana/A_CreditMemoRequest
+  ?$filter=PurchaseOrderByCustomer eq 'amzn1.refund.abc123'
+  &$select=CreditMemoRequest,PurchaseOrderByCustomer
+
+POST /odata/v4/s4hana/checkDocumentPosting
+{ "lookups": [ { "allocNmbr": "11122222223333333", "refKey3": "X1Y2Z3" } ] }
+```
+
+| Resource | Backend (Accelerator Hub) |
+| --- | --- |
+| `A_SalesOrder` | `/sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder` |
+| `A_CreditMemoRequest` | `/sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV/A_CreditMemoRequest` |
+| `checkDocumentPosting` | SOAP RFC `ZAMAZON_DOCUMENT_POSTING` MODE=R |
+| `getAmazonSalesOrderKpis` | Aggregated Amazon SO KPIs for UI5 dashboard |
+| `getAmazonCreditMemoKpis` | Aggregated Amazon Credit Memo KPIs for UI5 dashboard |
+| `getAmazonPaymentDocumentDgKpis` | Aggregated Amazon Payment Document (DG) KPIs |
+
+### UI5 analytics dashboard
+
+SAPUI5 story at **`/dashboard/webapp/index.html`** (Horizon theme, analytics expert KPI cards):
+
+**Sales Orders**
+1. **Total Sales Orders** — count + `TotalNetAmount`
+2. **Delivery Blocked (62)** — `DeliveryBlockReason eq '62'`
+3. **Open Sales Orders** — `OverallSDProcessStatus eq 'A'`
+
+**Credit Memo Requests**
+1. **Total Credit Memos** — count + `TotalNetAmount`
+2. **Billing Blocked (02)** — `HeaderBillingBlockReason eq '02'`
+3. **Open Credit Memos** — `OverallSDProcessStatus eq 'A'`
+
+**Payment Documents (DG)** — `API_GLACCOUNTLINEITEM/GLAccountLineItem`
+1. **Total** — count + `AmountInCompanyCodeCurrency`
+2. **Cleared** — has clearing date / document / fiscal year
+3. **Open** — `ClearingDate` / `ClearingAccountingDocument` empty and `ClearingDocFiscalYear` empty or `0`
+
+Shared calendar date (default **today**) filters `SalesOrderDate` / `CreditMemoRequestDate` / `PostingDate`.
+
+Amazon SO filter:
+
+```
+CreatedByUser eq 'INF_AMZN_QS4'
+and CustomerPurchaseOrderType eq 'AMZ'
+and SalesOrderType eq 'SO'
+and SoldToParty eq '1222689'
+and SalesOrderDate = calendarDate
+```
+
+Amazon Credit Memo filter:
+
+```
+CreditMemoRequestDate = calendarDate
+and CreditMemoRequestType eq 'ZCR'
+and SoldToParty eq '1222689'
+and CreatedByUser eq 'INF_AMZN_QS4'
+and CustomerPurchaseOrderType eq 'AMZ'
+```
+
+Amazon Payment Document DG filter:
+
+```
+(PostingKey eq '11' or PostingKey eq '01')
+and Ledger eq '0L'
+and AccountingDocumentType eq 'DG'
+and AccountingDocCreatedByUser eq 'INF_AMZN_QS4'
+and PostingDate = calendarDate
+```
+
+Local run:
+
+```bash
+npm run watch
+# open http://localhost:4004/dashboard/webapp/index.html
+# auth: alice / alice
+```
+
+KPI APIs:
+
+```
+GET /odata/v4/s4hana/getAmazonSalesOrderKpis(soldToParty='1222689',createdByUser='INF_AMZN_QS4',calendarDate='2026-09-16')
+GET /odata/v4/s4hana/getAmazonCreditMemoKpis(soldToParty='1222689',createdByUser='INF_AMZN_QS4',calendarDate='2026-09-01')
+GET /odata/v4/s4hana/getAmazonPaymentDocumentDgKpis(createdByUser='INF_AMZN_QS4',calendarDate='2026-09-16')
+```
+
+External CDS models live under `srv/external/` (replace with full EDMX via `cds import` from the Hub when you need more fields). Local auth: `alice` / `alice` includes `S4Hana.Read`. BTP: **OTC_I011_AMZ_Transactions_Enricher_DashboardUsers** (UI) or **OTC_I011_AMZ_Transactions_Enricher_S4HanaReaders** / **OTC_I011_AMZ_Transactions_Enricher_ServiceUsers** (service).
+
+S/4 OData V2 `/Date(ms)/` values are normalized on read:
+- **Edm.Date** (`SalesOrderDate`, `CustomerPurchaseOrderDate`, …) → `YYYY-MM-DD`
+- **Timestamp** (`LastChangeDateTime`) → ISO DateTime in **`America/Los_Angeles`** (override with `timezone=`)
+
+List/count reads default to **today only** (`America/Los_Angeles`):  
+`SalesOrderDate` (sales order) or `CreditMemoRequestDate` (credit memo).  
+Pass `currentDateOnly=false` to disable.
 
 Query parameters match SP-API `listTransactions`, plus optional `timezone` (IANA id).  
 When `timezone` is omitted, timestamps stay in **UTC** (`...Z`).
@@ -182,7 +287,7 @@ Each request logs timed stages, then a final summary:
 | Log | Meaning |
 | --- | --- |
 | `Pull Transactions completed` | Finances pull, all types kept (`duration` / `elapsedMs`) |
-| `Match S/4 completed` | Only for `listMissing…` (S/4 lookup + missing filter) |
+| `Match S/4 completed` | Only for `listDelta…` (S/4 lookup + delta filter) |
 | `Resolve Address completed` | getOrder / report address resolution |
 | `Combine Address completed` | Join addresses onto txs + DEFERRED/RELEASED split |
 | `list… completed` | End-to-end totals (`processStart` / `processEnd` / `processTime`) |
@@ -191,7 +296,8 @@ Each request logs timed stages, then a final summary:
 | --- | --- |
 | `ordersCalls` / `ordersSuccesses` / `ordersErrors` | getOrder volume (`ordersErrors` excludes HTTP 404 → `UNAVAILABLE`) |
 | `orders429Count` / `ordersSuccessesBeforeFirst429` | Throttle signal (quota tuning) |
-| `SP-API HTTP 429 received — will retry` | Every real 429 before wait/retry; also after every **800** getOrder calls since last pause/429 (`reason: ORDERS_MAX_CALLS_BEFORE_WAIT`, then `waitMs` and continue). A real 429 (retries exhausted) resets that counter. |
+| `SP-API HTTP 429 received — will retry` | Every real 429 before wait/retry. |
+| `Orders API proactive cool-down pause` | Proactive pause after every **800** getOrder calls since last pause/429 (`reason: ORDERS_MAX_CALLS_BEFORE_WAIT`, then `waitMs` and continue). A real 429 (retries exhausted) resets that counter. |
 | `Orders getOrder HTTP 429 after retries` | First order whose getOrder still 429 after all retries |
 | `reportFallback` / `reportFallbackCandidates` / `reportHits` | Whether the one XML report ran and how many misses it filled |
 | `reportMs` / `ordersMs` | Timing for lookback / CPI timeout planning |
@@ -296,8 +402,15 @@ cf deploy mta_archives/OTC_I011_AMZ_Transactions_Enricher_1.0.0.mtar
 ```
 
 Ensure destinations **`Amazon_SP_API`** and **`S425_ODATA`** exist in the subaccount. Assign role collections:
-- **AmazonTransactionsReaders** → `listTransactionsWithShippingAddress`
-- **AmazonTransactionsS4Reconcilers** → `listMissingTransactionsWithShippingAddress` (S/4 OData)
+
+**Service (CAP APIs / integration users)**
+- **OTC_I011_AMZ_Transactions_Enricher_Readers** → `listTransactionsWithShippingAddress`
+- **OTC_I011_AMZ_Transactions_Enricher_S4Reconcilers** → `listDeltaTransactionsWithShippingAddress`
+- **OTC_I011_AMZ_Transactions_Enricher_S4HanaReaders** → `/odata/v4/s4hana` pass-through and KPI functions
+- **OTC_I011_AMZ_Transactions_Enricher_ServiceUsers** → all three service roles above
+
+**UI (Amazon Interface Dashboard App Router)**
+- **OTC_I011_AMZ_Transactions_Enricher_DashboardUsers** → open the dashboard app and call SO/CM/DG KPIs (`S4Hana.Read`)
 
 Deploy binds **Destination**, **Connectivity** (for OnPremise S/4), **XSUAA**, and **Application Logging**. Health check: `GET /health` → `{ "status": "UP" }`.
 

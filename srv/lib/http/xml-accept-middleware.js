@@ -111,12 +111,12 @@ export function wantsXml(req) {
   return xmlQ >= jsonQ;
 }
 
-/** listTransactions / listMissing enrichment function paths. */
+/** listTransactions / listDelta enrichment function paths. */
 export function isLargeEnrichmentPath(req) {
   const path = String(req.path || req.url || '');
   return (
     path.includes('listTransactionsWithShippingAddress') ||
-    path.includes('listMissingTransactionsWithShippingAddress')
+    path.includes('listDeltaTransactionsWithShippingAddress')
   );
 }
 
@@ -131,6 +131,9 @@ export function shouldSkipXmlConversion(req) {
   }
   if (String(process.env.XML_ACCEPT_ENRICH || 'true').toLowerCase() === 'false') {
     return true;
+  }
+  if (String(process.env.XML_ACCEPT_FULL || 'false').toLowerCase() === 'true') {
+    return false;
   }
   return requestsFullResponseDetail(req);
 }
@@ -169,7 +172,7 @@ function pickRootTag(req) {
   const path = String(req.path || req.url || '');
   if (
     path.includes('listTransactionsWithShippingAddress') ||
-    path.includes('listMissingTransactionsWithShippingAddress')
+    path.includes('listDeltaTransactionsWithShippingAddress')
   ) {
     return 'ListTransactionsResult';
   }

@@ -1,0 +1,455 @@
+<mvc:View
+  controllerName="amz.dashboard.controller.Exceptions"
+  xmlns:mvc="sap.ui.core.mvc"
+  xmlns="sap.m"
+  xmlns:core="sap.ui.core"
+  displayBlock="true"
+  height="100%">
+  <Page
+    id="exceptionsPage"
+    showHeader="false"
+    enableScrolling="true"
+    class="amzDashPage amzExceptionsPage"
+    busy="{exceptions>/busy}"
+    busyIndicatorDelay="0">
+
+    <dependents>
+      <ResponsivePopover
+        id="shippingAddressPopover"
+        title="Shipping Address"
+        placement="Auto"
+        contentWidth="24rem">
+        <content>
+          <VBox class="sapUiSmallMargin amzAddressPopoverBox" busy="{addr>/loading}" busyIndicatorDelay="0">
+            <HBox justifyContent="SpaceBetween" alignItems="Center">
+              <Label text="Order ID:" design="Bold" />
+              <Text text="{addr>/orderId}" class="amzExceptionMono" />
+            </HBox>
+
+            <MessageStrip
+              text="{addr>/error}"
+              type="Error"
+              showIcon="true"
+              visible="{= !!${addr>/error} }"
+              class="sapUiTinyMarginTop" />
+
+            <VBox visible="{= !${addr>/loading} &amp;&amp; !${addr>/error} &amp;&amp; !!${addr>/address} }" class="sapUiSmallMarginTop">
+              <HBox alignItems="Center" class="sapUiTinyMarginBottom" visible="{= !!${addr>/address/shippingAddressStatus} }">
+                <Label text="Status: " design="Bold" class="sapUiTinyMarginEnd" />
+                <ObjectStatus
+                  text="{addr>/address/shippingAddressStatus}"
+                  state="{= ${addr>/address/shippingAddressStatus} === 'RESOLVED' ? 'Success' : (${addr>/address/shippingAddressStatus} === 'UNAVAILABLE' ? 'Warning' : 'Error') }" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/name} }" alignItems="Center" class="sapUiTinyMarginBottom">
+                <Label text="Name: " design="Bold" width="5.5rem" class="sapUiTinyMarginEnd" />
+                <Text text="{addr>/address/name}" class="amzAddressName" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/addressLine1} }" alignItems="Center" class="sapUiTinyMarginBottom">
+                <Label text="Address: " design="Bold" width="5.5rem" class="sapUiTinyMarginEnd" />
+                <Text text="{addr>/address/addressLine1}" class="amzAddressLine" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/addressLine2} }" alignItems="Center" class="sapUiTinyMarginBottom">
+                <Label text="Line 2: " design="Bold" width="5.5rem" class="sapUiTinyMarginEnd" />
+                <Text text="{addr>/address/addressLine2}" class="amzAddressLine" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/addressLine3} }" alignItems="Center" class="sapUiTinyMarginBottom">
+                <Label text="Line 3: " design="Bold" width="5.5rem" class="sapUiTinyMarginEnd" />
+                <Text text="{addr>/address/addressLine3}" class="amzAddressLine" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/city} }" alignItems="Center" class="sapUiTinyMarginBottom">
+                <Label text="City: " design="Bold" width="5.5rem" class="sapUiTinyMarginEnd" />
+                <Text text="{addr>/address/city}" class="amzAddressLine" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/stateOrRegion} }" alignItems="Center" class="sapUiTinyMarginBottom">
+                <Label text="State: " design="Bold" width="5.5rem" class="sapUiTinyMarginEnd" />
+                <Text text="{addr>/address/stateOrRegion}" class="amzAddressLine" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/postalCode} }" alignItems="Center" class="sapUiTinyMarginBottom">
+                <Label text="Postal Code: " design="Bold" width="5.5rem" class="sapUiTinyMarginEnd" />
+                <Text text="{addr>/address/postalCode}" class="amzAddressLine" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/countryCode} }" alignItems="Center" class="sapUiTinyMarginBottom">
+                <Label text="Country: " design="Bold" width="5.5rem" class="sapUiTinyMarginEnd" />
+                <Text text="{addr>/address/countryCode}" class="amzAddressLine" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/phone} }" alignItems="Center" class="sapUiTinyMarginBottom">
+                <Label text="Phone: " design="Bold" width="5.5rem" class="sapUiTinyMarginEnd" />
+                <Text text="{addr>/address/phone}" />
+              </HBox>
+
+              <HBox visible="{= !!${addr>/address/addressType} }" alignItems="Center" class="sapUiTinyMarginBottom">
+                <Label text="Type: " design="Bold" width="5.5rem" class="sapUiTinyMarginEnd" />
+                <ObjectStatus text="{addr>/address/addressType}" state="Information" />
+              </HBox>
+
+              <Text
+                text="{addr>/address/shippingAddressMessage}"
+                class="sapUiTinyMarginTop"
+                visible="{= !!${addr>/address/shippingAddressMessage} }" />
+            </VBox>
+          </VBox>
+        </content>
+        <endButton>
+          <Button text="Close" press=".onCloseShippingAddressPopover" />
+        </endButton>
+      </ResponsivePopover>
+
+      <ResponsivePopover
+        id="userProfilePopover"
+        placement="Bottom"
+        contentWidth="22rem"
+        horizontalScrolling="false"
+        class="amzUserProfilePopover"
+        showHeader="false">
+        <content>
+          <VBox class="amzUserProfileCard" renderType="Bare">
+            <!-- Header bar with title and close button -->
+            <HBox justifyContent="SpaceBetween" alignItems="Center" class="amzUserProfileHeader">
+              <HBox alignItems="Center" class="amzUserProfileHeaderTitleBox">
+                <core:Icon src="sap-icon://customer" class="amzUserProfileHeaderIcon" />
+                <Text text="User Account" class="amzUserProfileHeaderTitle" />
+              </HBox>
+              <Button
+                icon="sap-icon://decline"
+                type="Transparent"
+                press=".onCloseUserProfilePopover"
+                tooltip="Close"
+                class="amzUserProfileCloseBtn" />
+            </HBox>
+
+            <!-- User main info section -->
+            <VBox class="amzUserProfileBody" alignItems="Center" renderType="Bare">
+              <!-- Avatar with ring and shadow -->
+              <VBox class="amzUserProfileAvatarWrapper" alignItems="Center" justifyContent="Center" renderType="Bare">
+                <Avatar
+                  initials="{user>/initials}"
+                  displaySize="M"
+                  displayShape="Circle"
+                  class="amzUserProfileAvatar" />
+              </VBox>
+
+              <!-- Name & Email -->
+              <Title text="{user>/displayName}" level="H2" wrapping="true" textAlign="Center" class="amzUserProfileName" />
+              <HBox alignItems="Center" justifyContent="Center" class="amzUserProfileEmailBox" visible="{= !!${user>/email} }">
+                <core:Icon src="sap-icon://email" class="amzUserProfileEmailIcon" />
+                <Text text="{user>/email}" wrapping="true" textAlign="Center" class="amzUserProfileEmail" />
+              </HBox>
+
+              <!-- Organization / Channel Badge -->
+              <HBox class="amzUserRoleBadge" alignItems="Center" justifyContent="Center">
+                <core:Icon src="sap-icon://official-service" class="amzUserRoleIcon" />
+                <Text text="Nordic Naturals · Amazon Channel" wrapping="true" textAlign="Center" class="amzUserRoleText" />
+              </HBox>
+
+              <!-- Active Session Row -->
+              <HBox class="amzUserSessionRow" alignItems="Center" justifyContent="Center">
+                <core:Icon src="sap-icon://circle-task-2" class="amzUserActiveDotIcon" />
+                <Text text="Active Session · S/4HANA Connected" wrapping="true" textAlign="Center" class="amzUserSessionText" />
+              </HBox>
+
+              <HBox class="amzUserProfileDivider" />
+
+              <!-- Logout action button -->
+              <Button
+                text="Sign Out"
+                icon="sap-icon://log-out"
+                width="100%"
+                press=".onLogout"
+                class="amzUserProfileLogoutBtn" />
+            </VBox>
+          </VBox>
+        </content>
+      </ResponsivePopover>
+    </dependents>
+
+    <content>
+      <VBox class="amzDashShell amzExceptionsShell" height="100%" renderType="Bare">
+
+        <VBox class="amzDashHero">
+          <HBox justifyContent="SpaceBetween" alignItems="Center" wrap="Wrap" class="amzDashHeroInner">
+            <VBox class="amzDashHeroText">
+              <Text text="Nordic Naturals · Amazon Channel" class="amzDashEyebrow" />
+              <Title text="Amazon vs S/4 Exceptions" level="H1" class="amzDashTitle" />
+              <Text
+                text="Amount mismatch, missing sales order, and missing credit memo for one calendar day."
+                class="amzDashSubtitle" />
+            </VBox>
+            <HBox alignItems="End" class="amzDashActions" wrap="Wrap">
+              <VBox class="amzDashMeta">
+                <Label text="Calendar date" class="amzDashMetaLabel" />
+                <DatePicker
+                  id="exceptionsCalendarDate"
+                  value="{
+                    path: 'kpi>/calendarDate',
+                    type: 'sap.ui.model.type.Date',
+                    formatOptions: { pattern: 'yyyy-MM-dd', UTC: false }
+                  }"
+                  displayFormat="MMM d, y"
+                  width="10.5rem"
+                  change=".onCalendarDateChange"
+                  class="amzDashDatePicker" />
+              </VBox>
+              <Button
+                icon="sap-icon://nav-back"
+                text="Dashboard"
+                press=".onNavBack" />
+              <Button
+                id="btnExceptionsGo"
+                text="Go"
+                type="Emphasized"
+                press=".onGo" />
+              <HBox class="amzDashSeparator" />
+              <Avatar
+                id="exceptionsUserAvatar"
+                initials="{user>/initials}"
+                displaySize="Custom"
+                customDisplaySize="32px"
+                customFontSize="12px"
+                displayShape="Circle"
+                backgroundColor="Transparent"
+                press=".onUserPress"
+                tooltip="Account: {user>/displayName} ({user>/email})"
+                class="amzDashUserAvatar" />
+            </HBox>
+          </HBox>
+        </VBox>
+
+        <MessageStrip
+          text="{exceptions>/error}"
+          type="Error"
+          showIcon="true"
+          visible="{= !!${exceptions>/error} }"
+          class="amzDashError"
+          showCloseButton="false" />
+
+        <HBox class="amzExceptionSummary" wrap="Wrap" alignItems="Stretch">
+          <!-- 1. Matched -->
+          <VBox id="excChipMatched" class="{= ${exceptions>/categoryFilter} === 'MATCHED' ? 'amzExceptionChip amzExceptionChipMatched amzExceptionChipClickable amzKpiTileSelected' : 'amzExceptionChip amzExceptionChipMatched amzExceptionChipClickable' }">
+            <HBox justifyContent="SpaceBetween" alignItems="Center" class="amzKpiTileTop">
+              <Text text="Matched" class="amzExceptionChipLabel" />
+              <Button
+                icon="{= ${exceptions>/categoryFilter} === 'MATCHED' ? 'sap-icon://accept' : 'sap-icon://filter' }"
+                text="{= ${exceptions>/categoryFilter} === 'MATCHED' ? 'Active' : 'Filter' }"
+                type="{= ${exceptions>/categoryFilter} === 'MATCHED' ? 'Emphasized' : 'Transparent' }"
+                press=".onFilterMatched"
+                class="{= ${exceptions>/categoryFilter} === 'MATCHED' ? 'amzChipFilterBtn amzChipFilterBtnActive' : 'amzChipFilterBtn' }"
+                tooltip="{= ${exceptions>/categoryFilter} === 'MATCHED' ? 'Active filter: Matched (click to clear)' : 'Click to filter by Matched' }" />
+            </HBox>
+            <Title text="{exceptions>/matchedDisplay}" level="H4" class="amzExceptionChipValue" />
+          </VBox>
+
+          <!-- 2. Amount Mismatch -->
+          <VBox id="excChipAmountMismatch" class="{= ${exceptions>/categoryFilter} === 'AMOUNT_MISMATCH' ? 'amzExceptionChip amzExceptionChipMismatch amzExceptionChipClickable amzKpiTileSelected' : 'amzExceptionChip amzExceptionChipMismatch amzExceptionChipClickable' }">
+            <HBox justifyContent="SpaceBetween" alignItems="Center" class="amzKpiTileTop">
+              <Text text="Amount Mismatch" class="amzExceptionChipLabel" />
+              <Button
+                icon="{= ${exceptions>/categoryFilter} === 'AMOUNT_MISMATCH' ? 'sap-icon://accept' : 'sap-icon://filter' }"
+                text="{= ${exceptions>/categoryFilter} === 'AMOUNT_MISMATCH' ? 'Active' : 'Filter' }"
+                type="{= ${exceptions>/categoryFilter} === 'AMOUNT_MISMATCH' ? 'Emphasized' : 'Transparent' }"
+                press=".onFilterAmountMismatch"
+                class="{= ${exceptions>/categoryFilter} === 'AMOUNT_MISMATCH' ? 'amzChipFilterBtn amzChipFilterBtnActive' : 'amzChipFilterBtn' }"
+                tooltip="{= ${exceptions>/categoryFilter} === 'AMOUNT_MISMATCH' ? 'Active filter: Amount Mismatch (click to clear)' : 'Click to filter by Amount Mismatch' }" />
+            </HBox>
+            <Title text="{exceptions>/amountMismatchDisplay}" level="H4" class="amzExceptionChipValue" />
+          </VBox>
+
+          <!-- 3. Missing Order -->
+          <VBox id="excChipMissingOrder" class="{= ${exceptions>/categoryFilter} === 'MISSING_ORDER' ? 'amzExceptionChip amzExceptionChipOrder amzExceptionChipClickable amzKpiTileSelected' : 'amzExceptionChip amzExceptionChipOrder amzExceptionChipClickable' }">
+            <HBox justifyContent="SpaceBetween" alignItems="Center" class="amzKpiTileTop">
+              <Text text="Missing Order" class="amzExceptionChipLabel" />
+              <Button
+                icon="{= ${exceptions>/categoryFilter} === 'MISSING_ORDER' ? 'sap-icon://accept' : 'sap-icon://filter' }"
+                text="{= ${exceptions>/categoryFilter} === 'MISSING_ORDER' ? 'Active' : 'Filter' }"
+                type="{= ${exceptions>/categoryFilter} === 'MISSING_ORDER' ? 'Emphasized' : 'Transparent' }"
+                press=".onFilterMissingOrder"
+                class="{= ${exceptions>/categoryFilter} === 'MISSING_ORDER' ? 'amzChipFilterBtn amzChipFilterBtnActive' : 'amzChipFilterBtn' }"
+                tooltip="{= ${exceptions>/categoryFilter} === 'MISSING_ORDER' ? 'Active filter: Missing Order (click to clear)' : 'Click to filter by Missing Order' }" />
+            </HBox>
+            <Title text="{exceptions>/missingOrderDisplay}" level="H4" class="amzExceptionChipValue" />
+          </VBox>
+
+          <!-- 4. Missing Refund -->
+          <VBox id="excChipMissingRefund" class="{= ${exceptions>/categoryFilter} === 'MISSING_REFUND' ? 'amzExceptionChip amzExceptionChipRefund amzExceptionChipClickable amzKpiTileSelected' : 'amzExceptionChip amzExceptionChipRefund amzExceptionChipClickable' }">
+            <HBox justifyContent="SpaceBetween" alignItems="Center" class="amzKpiTileTop">
+              <Text text="Missing Refund" class="amzExceptionChipLabel" />
+              <Button
+                icon="{= ${exceptions>/categoryFilter} === 'MISSING_REFUND' ? 'sap-icon://accept' : 'sap-icon://filter' }"
+                text="{= ${exceptions>/categoryFilter} === 'MISSING_REFUND' ? 'Active' : 'Filter' }"
+                type="{= ${exceptions>/categoryFilter} === 'MISSING_REFUND' ? 'Emphasized' : 'Transparent' }"
+                press=".onFilterMissingRefund"
+                class="{= ${exceptions>/categoryFilter} === 'MISSING_REFUND' ? 'amzChipFilterBtn amzChipFilterBtnActive' : 'amzChipFilterBtn' }"
+                tooltip="{= ${exceptions>/categoryFilter} === 'MISSING_REFUND' ? 'Active filter: Missing Refund (click to clear)' : 'Click to filter by Missing Refund' }" />
+            </HBox>
+            <Title text="{exceptions>/missingRefundDisplay}" level="H4" class="amzExceptionChipValue" />
+          </VBox>
+
+          <!-- 5. Blocked Order (62) -->
+          <VBox id="excChipBlockedOrder" class="{= ${exceptions>/categoryFilter} === 'BLOCKED_ORDER' ? 'amzExceptionChip amzExceptionChipBlocked amzExceptionChipClickable amzKpiTileSelected' : 'amzExceptionChip amzExceptionChipBlocked amzExceptionChipClickable' }">
+            <HBox justifyContent="SpaceBetween" alignItems="Center" class="amzKpiTileTop">
+              <Text text="Blocked Order (62)" class="amzExceptionChipLabel" />
+              <Button
+                icon="{= ${exceptions>/categoryFilter} === 'BLOCKED_ORDER' ? 'sap-icon://accept' : 'sap-icon://filter' }"
+                text="{= ${exceptions>/categoryFilter} === 'BLOCKED_ORDER' ? 'Active' : 'Filter' }"
+                type="{= ${exceptions>/categoryFilter} === 'BLOCKED_ORDER' ? 'Emphasized' : 'Transparent' }"
+                press=".onFilterBlockedOrder"
+                class="{= ${exceptions>/categoryFilter} === 'BLOCKED_ORDER' ? 'amzChipFilterBtn amzChipFilterBtnActive' : 'amzChipFilterBtn' }"
+                tooltip="{= ${exceptions>/categoryFilter} === 'BLOCKED_ORDER' ? 'Active filter: Blocked Order (62) (click to clear)' : 'Click to filter by Blocked Order (62)' }" />
+            </HBox>
+            <Title text="{exceptions>/blockedOrderDisplay}" level="H4" class="amzExceptionChipValue" />
+          </VBox>
+
+          <!-- 6. Blocked Refund (02) -->
+          <VBox id="excChipBlockedRefund" class="{= ${exceptions>/categoryFilter} === 'BLOCKED_REFUND' ? 'amzExceptionChip amzExceptionChipBlocked amzExceptionChipClickable amzKpiTileSelected' : 'amzExceptionChip amzExceptionChipBlocked amzExceptionChipClickable' }">
+            <HBox justifyContent="SpaceBetween" alignItems="Center" class="amzKpiTileTop">
+              <Text text="Blocked Refund (02)" class="amzExceptionChipLabel" />
+              <Button
+                icon="{= ${exceptions>/categoryFilter} === 'BLOCKED_REFUND' ? 'sap-icon://accept' : 'sap-icon://filter' }"
+                text="{= ${exceptions>/categoryFilter} === 'BLOCKED_REFUND' ? 'Active' : 'Filter' }"
+                type="{= ${exceptions>/categoryFilter} === 'BLOCKED_REFUND' ? 'Emphasized' : 'Transparent' }"
+                press=".onFilterBlockedRefund"
+                class="{= ${exceptions>/categoryFilter} === 'BLOCKED_REFUND' ? 'amzChipFilterBtn amzChipFilterBtnActive' : 'amzChipFilterBtn' }"
+                tooltip="{= ${exceptions>/categoryFilter} === 'BLOCKED_REFUND' ? 'Active filter: Blocked Refund (02) (click to clear)' : 'Click to filter by Blocked Refund (02)' }" />
+            </HBox>
+            <Title text="{exceptions>/blockedRefundDisplay}" level="H4" class="amzExceptionChipValue" />
+          </VBox>
+        </HBox>
+
+        <VBox class="amzPanel amzExceptionPanel" renderType="Bare">
+          <HBox class="amzPanelHeader" justifyContent="SpaceBetween" alignItems="Center" wrap="Wrap">
+            <VBox>
+              <Title text="Transactions &amp; Exceptions" level="H2" class="amzSectionTitle" />
+              <Text text="{exceptions>/filterDescription}" class="amzSectionHint" wrapping="false" />
+            </VBox>
+            <HBox alignItems="Center" class="amzExceptionToolbar" wrap="Wrap">
+              <Text text="{exceptions>/visibleCountDisplay}" class="amzExceptionRowCount" />
+              <Select
+                selectedKey="{exceptions>/categoryFilter}"
+                change=".onCategoryFilterChange"
+                width="13rem">
+                <core:Item key="ALL" text="All transactions" />
+                <core:Item key="EXCEPTIONS_ONLY" text="Exceptions only" />
+                <core:Item key="MATCHED" text="Matched" />
+                <core:Item key="AMOUNT_MISMATCH" text="Amount mismatch" />
+                <core:Item key="MISSING_ORDER" text="Missing order" />
+                <core:Item key="MISSING_REFUND" text="Missing refund" />
+                <core:Item key="BLOCKED_ORDER" text="Blocked order" />
+                <core:Item key="BLOCKED_REFUND" text="Blocked credit memo" />
+              </Select>
+              <Button
+                icon="sap-icon://excel-attachment"
+                text="Excel"
+                type="Emphasized"
+                press=".onExportExcel"
+                tooltip="Download the current list as Excel"
+                enabled="{exceptions>/hasVisibleRows}" />
+            </HBox>
+          </HBox>
+
+          <Table
+            id="exceptionsTable"
+            items="{exceptions>/visibleItems}"
+            growing="true"
+            growingThreshold="80"
+            sticky="ColumnHeaders"
+            inset="false"
+            fixedLayout="true"
+            popinLayout="GridSmall"
+            class="amzExceptionTable"
+            noDataText="No transactions found for this day.">
+            <columns>
+              <Column width="8%" demandPopin="false">
+                <Text text="Category" wrapping="false" />
+              </Column>
+              <Column width="5.5%" hAlign="Center" demandPopin="false">
+                <Text text="Type" wrapping="false" />
+              </Column>
+              <Column width="7%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+                <Text text="Account Type" wrapping="false" />
+              </Column>
+              <Column width="10%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+                <Text text="Order ID" wrapping="false" />
+              </Column>
+              <Column width="9%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+                <Text text="Amazon document" wrapping="false" />
+              </Column>
+              <Column width="9%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="Posted Date (PST)" wrapping="false" />
+              </Column>
+              <Column width="9%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="Fin Event Group" wrapping="false" />
+              </Column>
+              <Column width="8%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="Settlement" wrapping="false" />
+              </Column>
+              <Column width="7.5%" hAlign="End" demandPopin="false">
+                <Text text="Amazon" wrapping="false" />
+              </Column>
+              <Column width="7%" hAlign="End" demandPopin="false">
+                <Text text="SAP" wrapping="false" />
+              </Column>
+              <Column width="7.5%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="SAP SD Document" wrapping="false" />
+              </Column>
+              <Column width="6.5%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="SAP Doc Date" wrapping="false" />
+              </Column>
+              <Column width="6%" hAlign="End" demandPopin="false">
+                <Text text="Status" wrapping="false" />
+              </Column>
+            </columns>
+            <items>
+              <ColumnListItem type="Inactive" vAlign="Middle">
+                <cells>
+                  <ObjectStatus
+                    text="{exceptions>categoryLabel}"
+                    state="{exceptions>categoryState}"
+                    class="amzExceptionStatus" />
+                  <Text text="{exceptions>transactionType}" wrapping="false" class="amzExceptionMono" />
+                  <Text text="{= ${exceptions>accountType} || '—' }" wrapping="false" class="amzExceptionMono" />
+                  <VBox class="amzOrderIdColBox">
+                    <Text text="{exceptions>orderId}" wrapping="false" class="amzExceptionMono" />
+                    <Link
+                      text="View shipping address"
+                      press=".onViewShippingAddress"
+                      class="amzShippingAddressLink"
+                      visible="{= !!${exceptions>orderId} }"
+                      tooltip="Click to view shipping address" />
+                  </VBox>
+                  <Text text="{exceptions>documentId}" wrapping="false" class="amzExceptionMono" />
+                  <Text text="{= ${exceptions>postedDatePst} || ${exceptions>postedDate} || '—' }" wrapping="false" class="amzExceptionMono" tooltip="{= ${exceptions>postedDatePst} || ${exceptions>postedDate} }" />
+                  <Text text="{= ${exceptions>finEventGroup} || '—' }" wrapping="false" class="amzExceptionMono" />
+                  <Text text="{= ${exceptions>settlement} || '—' }" wrapping="false" class="amzExceptionMono" />
+                  <ObjectNumber
+                    number="{exceptions>amazonAmountDisplay}"
+                    unit="{exceptions>currency}"
+                    emphasized="false"
+                    class="amzExceptionAmount" />
+                  <ObjectNumber
+                    number="{exceptions>s4AmountDisplay}"
+                    unit="{exceptions>currency}"
+                    emphasized="false"
+                    class="amzExceptionAmount" />
+                  <Text text="{exceptions>s4Document}" wrapping="false" class="amzExceptionMono" />
+                  <Text text="{= ${exceptions>s4DocumentDate} || '—' }" wrapping="false" class="amzExceptionMono" />
+                  <ObjectStatus
+                    text="{exceptions>transactionStatus}"
+                    state="{exceptions>statusState}"
+                    tooltip="{exceptions>transactionStatus}" />
+                </cells>
+              </ColumnListItem>
+            </items>
+          </Table>
+        </VBox>
+      </VBox>
+    </content>
+  </Page>
+</mvc:View>

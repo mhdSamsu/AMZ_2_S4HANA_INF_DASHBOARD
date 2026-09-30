@@ -498,7 +498,12 @@ describe('S4SalesOrderApi', () => {
     assert.equal(rows.length, 2);
     assert.deepEqual(rows[0], {
       salesOrder: '5000001',
-      customerReference: '111-2222222-3333333'
+      customerReference: '111-2222222-3333333',
+      documentDate: '',
+      totalAmount: 0,
+      currency: 'USD',
+      deliveryBlockReason: '',
+      overallSDProcessStatus: ''
     });
   });
 });
@@ -535,7 +540,10 @@ describe('S4CreditMemoApi', () => {
 
     assert.equal(calls.length, 1);
     assert.equal(calls[0].queries.length, 2);
-    assert.equal(calls[0].queries[0].$select, 'PurchaseOrderByCustomer');
+    assert.equal(
+      calls[0].queries[0].$select,
+      'CreditMemoRequest,PurchaseOrderByCustomer,TotalNetAmount,TransactionCurrency,HeaderBillingBlockReason,OverallSDProcessStatus,CreditMemoRequestDate,CreationDate'
+    );
     assert.equal(calls[0].queries[0].$expand, undefined);
     assert.match(
       calls[0].queries[0].$filter,
@@ -543,7 +551,13 @@ describe('S4CreditMemoApi', () => {
     );
     assert.equal(rows.length, 2);
     assert.deepEqual(rows[0], {
-      customerReference: 'amzn1.refund.abc123'
+      creditMemoRequest: null,
+      customerReference: 'amzn1.refund.abc123',
+      documentDate: '',
+      totalAmount: 0,
+      currency: 'USD',
+      headerBillingBlockReason: '',
+      overallSDProcessStatus: ''
     });
   });
 

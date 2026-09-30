@@ -40,6 +40,33 @@ modules:
       SP_API_ORDERS_MAX_CALLS_BEFORE_WAIT: 600
       # S/4HANA OData via destination S425_ODATA
       S4_DESTINATION: S425_ODATA
+      XML_ACCEPT_FULL: true
+
+  # SAPUI5 Amazon Interface Dashboard (standalone App Router)
+  - name: OTC_I011_AMZ_Transactions_Enricher-app
+    type: approuter.nodejs
+    path: app/dashboard
+    parameters:
+      memory: 512M
+      disk-quota: 1024M
+      keep-existing-routes: true
+    build-parameters:
+      builder: npm
+      ignore:
+        - node_modules/
+    requires:
+      - name: srv-api
+        group: destinations
+        properties:
+          name: srv-api
+          url: ~{srv-url}
+          forwardAuthToken: true
+          timeout: 600000
+      - name: OTC_I011_AMZ_Transactions_Enricher-auth
+    provides:
+      - name: app-api
+        properties:
+          app-url: ${default-url}
 
 resources:
   - name: OTC_I011_AMZ_Transactions_Enricher-auth

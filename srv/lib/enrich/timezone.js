@@ -24,6 +24,37 @@ export function resolveTimezone(value) {
 }
 
 /**
+ * Inclusive calendar day [00:00, next 00:00) in the given IANA zone.
+ * @param {string} calendarDate YYYY-MM-DD
+ * @param {string|null} [timeZone]
+ * @returns {{ postedAfter: Date, postedBefore: Date, calendarDate: string }}
+ */
+export function calendarDayRange(calendarDate, timeZone) {
+  const day = String(calendarDate || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    throw Object.assign(
+      new Error("calendarDate must be YYYY-MM-DD."),
+      { statusCode: 400, code: 'VALIDATION_ERROR' }
+    );
+  }
+  const next = addIsoCalendarDay(day);
+  return {
+    calendarDate: day,
+    postedAfter: parseDateTime(`${day}T00:00:00`, timeZone),
+    postedBefore: parseDateTime(`${next}T00:00:00`, timeZone)
+  };
+}
+
+function addIsoCalendarDay(isoDate) {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const utc = new Date(Date.UTC(year, month - 1, day + 1));
+  const y = utc.getUTCFullYear();
+  const m = String(utc.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(utc.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
  * @param {string} timeZone
  */
 export function assertValidTimezone(timeZone) {

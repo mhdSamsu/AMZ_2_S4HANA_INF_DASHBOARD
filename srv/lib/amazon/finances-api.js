@@ -1,6 +1,9 @@
 'use strict';
 
+import cds from '@sap/cds';
 import { normalizeApiPath } from './api-path.js';
+
+const LOG = cds.log('amazon-finances');
 
 /**
  * Finances API v2024-06-19 — listTransactions with nextToken paging.
@@ -98,6 +101,8 @@ export class FinancesApi {
         ...params,
         nextToken
       });
+
+      LOG.info(`[Finances API] Page ${page}: retrieved ${result.transactions.length} transactions (cumulative seen: ${financesTransactionsSeen + result.transactions.length}, hasNextToken: ${Boolean(result.nextToken)})`);
 
       financesTransactionsSeen += result.transactions.length;
       for (const tx of result.transactions) {

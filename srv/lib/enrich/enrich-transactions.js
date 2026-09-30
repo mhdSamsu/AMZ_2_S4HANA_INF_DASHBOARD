@@ -229,7 +229,7 @@ export function summarizeTransactionGroup(transactions, period = {}) {
     RefundCount: 0
   };
   let unavailableAddresses = 0;
-  let Error = 0;
+  let errorCount = 0;
 
   for (const tx of list) {
     const key = transactionTypeCountKey(tx?.transactionType);
@@ -239,7 +239,7 @@ export function summarizeTransactionGroup(transactions, period = {}) {
     if (addressStatus === 'UNAVAILABLE') {
       unavailableAddresses += 1;
     } else if (addressStatus === 'ERROR') {
-      Error += 1;
+      errorCount += 1;
     }
   }
 
@@ -259,7 +259,7 @@ export function summarizeTransactionGroup(transactions, period = {}) {
       RefundCount: typeCounts.RefundCount,
       ...extraTypeCounts,
       unavailableAddresses,
-      Error,
+      Error: errorCount,
       total: list.length
     }
   };

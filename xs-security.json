@@ -8,48 +8,98 @@
     },
     {
       "name": "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read",
-      "description": "Find Amazon Shipment/Refund rows missing in S/4HANA (drives S/4 OData reads)"
+      "description": "Find Amazon Shipment/Refund delta rows not yet in S/4HANA (drives S/4 OData reads)"
+    },
+    {
+      "name": "$XSAPPNAME.S4Hana.Read",
+      "description": "Call S/4HANA pass-through APIs (OData GET, sales order / credit memo / payment DG KPIs, RFC read)"
     }
   ],
   "authorities": [
     "$XSAPPNAME.AmazonTransactions.Read",
-    "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read"
+    "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read",
+    "$XSAPPNAME.S4Hana.Read"
   ],
   "attributes": [],
   "role-templates": [
     {
       "name": "AmazonTransactionsReader",
-      "description": "Can invoke listTransactionsWithShippingAddress",
+      "description": "Service: invoke listTransactionsWithShippingAddress",
       "scope-references": [
         "$XSAPPNAME.AmazonTransactions.Read"
       ]
     },
     {
       "name": "AmazonTransactionsS4Reconciler",
-      "description": "Can invoke listMissingTransactionsWithShippingAddress (S/4 reconciliation)",
+      "description": "Service: invoke S/4 delta transaction catch-up and Amazon vs S/4 exception list",
       "scope-references": [
         "$XSAPPNAME.AmazonTransactions.S4Reconcile.Read"
+      ]
+    },
+    {
+      "name": "S4HanaReader",
+      "description": "Service and UI: invoke S4HanaService including dashboard KPI functions",
+      "scope-references": [
+        "$XSAPPNAME.S4Hana.Read"
       ]
     }
   ],
   "role-collections": [
     {
-      "name": "AmazonTransactionsReaders",
-      "description": "Business users allowed to read enriched Amazon transactions",
+      "name": "OTC_I011_AMZ_Transactions_Enricher_Readers",
+      "description": "Service — API users allowed to read enriched Amazon transactions",
       "role-template-references": [
         "$XSAPPNAME.AmazonTransactionsReader"
       ]
     },
     {
-      "name": "AmazonTransactionsS4Reconcilers",
-      "description": "Integration accounts allowed to run S/4 missing-transaction catch-up",
+      "name": "OTC_I011_AMZ_Transactions_Enricher_S4Reconcilers",
+      "description": "Service — integration accounts allowed to run S/4 delta transaction catch-up",
       "role-template-references": [
+        "$XSAPPNAME.AmazonTransactionsS4Reconciler"
+      ]
+    },
+    {
+      "name": "OTC_I011_AMZ_Transactions_Enricher_S4HanaReaders",
+      "description": "Service — API/integration accounts allowed to call S/4HANA as-is via CAP",
+      "role-template-references": [
+        "$XSAPPNAME.S4HanaReader"
+      ]
+    },
+    {
+      "name": "OTC_I011_AMZ_Transactions_Enricher_ServiceUsers",
+      "description": "Service — full CAP API access (Amazon transactions, S/4 reconcile, S/4HANA pass-through)",
+      "role-template-references": [
+        "$XSAPPNAME.AmazonTransactionsReader",
+        "$XSAPPNAME.AmazonTransactionsS4Reconciler",
+        "$XSAPPNAME.S4HanaReader"
+      ]
+    },
+    {
+      "name": "OTC_I011_AMZ_Transactions_Enricher_DashboardUsers",
+      "description": "UI — Amazon Interface Dashboard KPIs",
+      "role-template-references": [
+        "$XSAPPNAME.S4HanaReader"
+      ]
+    },
+    {
+      "name": "OTC_I011_AMZ_Transactions_Enricher_Dashboard_Users",
+      "description": "UI — Amazon Interface Dashboard KPIs plus Amazon vs S/4 exception table",
+      "role-template-references": [
+        "$XSAPPNAME.S4HanaReader",
+        "$XSAPPNAME.AmazonTransactionsReader",
         "$XSAPPNAME.AmazonTransactionsS4Reconciler"
       ]
     }
   ],
   "authorities-inheritance": false,
   "oauth2-configuration": {
-    "credential-types": ["binding-secret", "x509"]
+    "credential-types": ["binding-secret", "x509"],
+    "redirect-uris": [
+      "https://*.cfapps.us10.hana.ondemand.com/**",
+      "https://*.cfapps.us10-001.hana.ondemand.com/**",
+      "http://localhost:4004/**",
+      "http://localhost:5000/**"
+    ]
   }
 }

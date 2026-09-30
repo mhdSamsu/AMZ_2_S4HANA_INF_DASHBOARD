@@ -5,8 +5,10 @@
  * Loads local .env in development for destination name / local destinations JSON.
  * SP-API LWA secrets come from BTP Destination (not user-provided env credentials).
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import express from 'express';
+import dotenv from 'dotenv';
 import compression from 'compression';
 import cds from '@sap/cds';
 import { createXmlAcceptMiddleware } from './lib/http/xml-accept-middleware.js';
@@ -19,6 +21,44 @@ cds.on('bootstrap', (app) => {
   app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'UP' });
   });
+  app.get('/api/config', (_req, res) => {
+    const delay = Math.max(0, Number(process.env.DASHBOARD_DATE_DELAY_DAYS ?? process.env.DEFAULT_DATE_OFFSET_DAYS ?? 2));
+    res.status(200).json({ dateDelayDays: delay });
+  });
+
+  // User API endpoint for user profile / session details (local development / fallback)
+  app.get('/user-api/currentUser', (req, res) => {
+    const user = req.user;
+    const id = user?.id || 'Mohammed Samsuthin';
+    const email = user?.attr?.email || (typeof id === 'string' && id.includes('@') ? id : 'Mohammed.Samsuthin@nordicnaturals.com');
+    res.status(200).json({
+      firstname: user?.firstname || (typeof id === 'string' ? id.split(' ')[0] : 'Local'),
+      lastname: user?.lastname || (typeof id === 'string' && id.includes(' ') ? id.split(' ').slice(1).join(' ') : 'User'),
+      email,
+      name: id,
+      displayName: id
+    });
+  });
+
+  // Logout handler for local development or direct access
+  app.all('/logout', (req, res) => {
+    if (req.session) {
+      req.session.destroy?.();
+    }
+    res.clearCookie('connect.sid');
+    const referer = req.headers.referer || '';
+    if (referer.includes('/dashboard/webapp')) {
+      return res.redirect('/dashboard/webapp/logout.html');
+    }
+    res.redirect('/logout.html');
+  });
+
+  // Serve static files from dashboard webapp so /logout.html can be reached at root
+  const webappDir = resolve(process.cwd(), 'app/dashboard/webapp');
+  if (existsSync(webappDir)) {
+    app.use(express.static(webappDir));
+  }
+
   // Accept: application/xml (or $format=xml) → JSON body converted to XML.
   // Enrich paths: convert slim by default; skip only responseDetail=full
   // (or XML_ACCEPT_ENRICH=false). See xml-accept-middleware.js.
@@ -31,30 +71,7 @@ function loadLocalEnvFile() {
   }
 
   const envPath = resolve(process.cwd(), '.env');
-  if (!existsSync(envPath)) {
-    return;
-  }
-
-  const lines = readFileSync(envPath, 'utf8').split(/\r?\n/);
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) {
-      continue;
-    }
-    const eq = trimmed.indexOf('=');
-    if (eq <= 0) {
-      continue;
-    }
-    const key = trimmed.slice(0, eq).trim();
-    let value = trimmed.slice(eq + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    if (!process.env[key]) {
-      process.env[key] = value;
-    }
+  if (existsSync(envPath)) {
+    dotenv.config({ path: envPath });
   }
 }

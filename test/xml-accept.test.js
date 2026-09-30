@@ -3,7 +3,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { jsonToXml, sanitizeTag } from '../srv/lib/http/json-to-xml.js';
-import { wantsXml, isLargeEnrichmentPath, shouldSkipXmlConversion } from '../srv/lib/http/xml-accept-middleware.js';
+import {
+  wantsXml,
+  isLargeEnrichmentPath,
+  shouldSkipXmlConversion
+} from '../srv/lib/http/xml-accept-middleware.js';
 
 describe('jsonToXml', () => {
   it('converts nested objects and arrays', () => {
@@ -58,7 +62,7 @@ describe('isLargeEnrichmentPath', () => {
     );
     assert.equal(
       isLargeEnrichmentPath({
-        url: '/odata/v4/amazon-transactions/listMissingTransactionsWithShippingAddress()'
+        url: '/odata/v4/amazon-transactions/listDeltaTransactionsWithShippingAddress()'
       }),
       true
     );
@@ -85,7 +89,26 @@ describe('shouldSkipXmlConversion', () => {
     );
   });
 
+  it('allows XML when responseDetail=full if XML_ACCEPT_FULL is true', () => {
+    const orig = process.env.XML_ACCEPT_FULL;
+    try {
+      process.env.XML_ACCEPT_FULL = 'true';
+      assert.equal(
+        shouldSkipXmlConversion({
+          path: "/odata/v4/amazon-transactions/listTransactionsWithShippingAddress(responseDetail='full')"
+        }),
+        false
+      );
+    } finally {
+      if (orig !== undefined) process.env.XML_ACCEPT_FULL = orig;
+      else delete process.env.XML_ACCEPT_FULL;
+    }
+  });
+
   it('does not skip non-enrich paths', () => {
     assert.equal(shouldSkipXmlConversion({ path: '/health' }), false);
   });
 });
+
+
+

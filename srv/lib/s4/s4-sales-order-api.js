@@ -9,6 +9,7 @@ import {
   s4BatchGet,
   unwrapODataResults
 } from './s4-http.js';
+import { toDocumentDate } from './s4-odata-dates.js';
 
 export class S4SalesOrderApi {
   #config;
@@ -21,6 +22,28 @@ export class S4SalesOrderApi {
   constructor(config, deps = {}) {
     this.#config = config;
     this.#httpBatch = deps.httpBatch || s4BatchGet;
+  }
+
+  /**
+   * Real health check verifying destination connectivity with a lightweight OData query.
+   * @returns {Promise<unknown[]>}
+   */
+  async checkConnection() {
+    const config = this.#config || (await getS4Config());
+    const field = config.shipmentCustomerRefField || 'PurchaseOrderByCustomer';
+    return this.#httpBatch({
+      destinationName: config.destinationName,
+      path: config.salesOrderPath,
+      timeoutMs: Math.min(config.requestTimeoutMs || 30000, 15000),
+      maxRequestsPerBatch: 1,
+      queries: [
+        {
+          $format: 'json',
+          $top: '1',
+          $select: `SalesOrder,${field}`
+        }
+      ]
+    });
   }
 
   /**
@@ -42,7 +65,7 @@ export class S4SalesOrderApi {
       const chunk = refs.slice(i, i + batchSize);
       queries.push({
         $format: 'json',
-        $select: `SalesOrder,${field}`,
+        $select: `SalesOrder,${field},TotalNetAmount,TransactionCurrency,DeliveryBlockReason,OverallSDProcessStatus,SalesOrderDate,CreationDate`,
         $filter: odataInFilter(field, chunk)
       });
     }
@@ -62,7 +85,17 @@ export class S4SalesOrderApi {
           customerReference:
             row?.[field] === undefined || row?.[field] === null
               ? ''
-              : String(row[field])
+              : String(row[field]),
+          documentDate: toDocumentDate(row?.SalesOrderDate ?? row?.CreationDate),
+          totalAmount: toAmount(row?.TotalNetAmount),
+          currency:
+            row?.TransactionCurrency != null && row.TransactionCurrency !== ''
+              ? String(row.TransactionCurrency)
+              : 'USD',
+          deliveryBlockReason:
+            row?.DeliveryBlockReason != null ? String(row.DeliveryBlockReason) : '',
+          overallSDProcessStatus:
+            row?.OverallSDProcessStatus != null ? String(row.OverallSDProcessStatus) : ''
         }))
       );
     } catch (error) {
@@ -99,4 +132,12 @@ function uniqueNonEmpty(values) {
     }
   }
   return [...set];
+}
+
+function toAmount(value) {
+  if (value == null || value === '') {
+    return 0;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
 }

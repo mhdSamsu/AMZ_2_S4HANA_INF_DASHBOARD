@@ -10,7 +10,7 @@
  *   3. Optional: S/4 Sales Order + Credit Memo match ("Match S/4")
  *      → Released shipments with a sales order and released refunds with a
  *        credit memo also call ZAMAZON_DOCUMENT_POSTING
- *      → keep only Shipment/Refund rows not yet posted (listMissing… operations)
+ *      → keep only Shipment/Refund rows not yet posted (listDelta… operations)
  *   4. Resolve shipping addresses for txs with ORDER_ID ("Resolve Address")
  *      → AddressResolver: getOrder, then one report for misses (default)
  *   5. Merge addresses + project slim|full payload ("Combine Address")
@@ -20,8 +20,8 @@
  * report rate limiters are shared across concurrent CAP requests.
  */
 import cds from '@sap/cds';
-import { getConfig } from '../config/config.js';
-import { getS4Config } from '../s4/s4-config.js';
+import { getConfig, resetConfigCache } from '../config/config.js';
+import { getS4Config, resetS4ConfigCache } from '../s4/s4-config.js';
 import { LwaTokenManager } from '../amazon/lwa-token-manager.js';
 import { SpApiClient } from '../amazon/sp-api-client.js';
 import { FinancesApi } from '../amazon/finances-api.js';
@@ -45,12 +45,24 @@ import {
   collectReleasedPaymentLookups,
   filterMissingTransactions
 } from '../s4/s4-sales-order-match.js';
-import { formatTimestamp, resolveTimezone } from './timezone.js';
+import { calendarDayRange, formatTimestamp, resolveTimezone } from './timezone.js';
+import {
+  buildAmazonS4ExceptionRows,
+  aggregateAmountMismatchKpis,
+  aggregateExceptionKpis,
+  filterOutAlreadyReleasedDeferred
+} from '../s4/s4-exception-rows.js';
+
+const DEFAULT_MARKETPLACE_ID = 'ATVPDKIKX0DER';
+const DEFAULT_DASHBOARD_TIMEZONE = 'America/Los_Angeles';
 
 const LOG = cds.log('amazon-transactions');
 
 /** Process-wide service graph (destination config + SP-API / S4 clients). */
+export const SERVICES_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes TTL
+
 let shared;
+let sharedAtMs = 0;
 
 function createServices() {
   return Promise.all([getConfig(), getS4Config()]).then(([config, s4Config]) => {
@@ -73,6 +85,11 @@ function createServices() {
     const reportApi = new OrdersReportApi(client, reportConfig);
 
     return {
+      config,
+      s4Config,
+      spApiClient: client,
+      ordersApi,
+      reportApi,
       timezone: config.timezone || null,
       financesApi: new FinancesApi(client, {
         maxPages: config.spApi.maxTransactionPages,
@@ -91,14 +108,24 @@ function createServices() {
   });
 }
 
-async function getServices() {
-  if (!shared) {
+export async function getServices() {
+  const now = Date.now();
+  if (!shared || now - sharedAtMs >= SERVICES_CACHE_TTL_MS) {
     shared = createServices().catch((error) => {
       shared = null;
+      sharedAtMs = 0;
       throw error;
     });
+    sharedAtMs = now;
   }
   return shared;
+}
+
+export function resetServicesCache() {
+  shared = null;
+  sharedAtMs = 0;
+  resetConfigCache();
+  resetS4ConfigCache();
 }
 
 /** Prefer request timezone; otherwise configured / env; otherwise UTC formatting. */
@@ -127,14 +154,180 @@ export async function listTransactionsWithShippingAddress(rawParams, options = {
  * @param {object} rawParams
  * @param {{ onMetrics?: (metrics: object) => void }} [options]
  */
-export async function listMissingTransactionsWithShippingAddress(
+export async function listDeltaTransactionsWithShippingAddress(
   rawParams,
   options = {}
 ) {
-  return runEnrichment(rawParams, options, { missingOnly: true });
+  return runEnrichment(rawParams, options, { deltaOnly: true });
 }
 
-async function runEnrichment(rawParams, options, { missingOnly }) {
+/**
+ * Amazon Shipment/Refund vs S/4 exceptions for one calendar day.
+ * Skips address lookup and payment RFC (document presence + amount only).
+ */
+export async function listAmazonS4Exceptions(rawParams, options = {}) {
+  const processStartMs = Date.now();
+  const {
+    financesApi,
+    s4SalesOrderApi,
+    s4CreditMemoApi,
+    timezone: configuredTimezone
+  } = await getServices();
+
+  const timeZone = resolveRequestTimezone(
+    {
+      timezone:
+        rawParams?.timezone || rawParams?.timeZone || configuredTimezone || DEFAULT_DASHBOARD_TIMEZONE
+    },
+    configuredTimezone || DEFAULT_DASHBOARD_TIMEZONE
+  );
+
+  const marketplaceId =
+    String(rawParams?.marketplaceId || '').trim() || DEFAULT_MARKETPLACE_ID;
+
+  let postedAfter = rawParams?.postedAfter;
+  let postedBefore = rawParams?.postedBefore;
+  let calendarDate = String(rawParams?.calendarDate || '').trim().slice(0, 10);
+
+  if (!postedAfter) {
+    if (!calendarDate) {
+      const nowParts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: timeZone || 'UTC',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(new Date());
+      const byType = Object.fromEntries(nowParts.map((p) => [p.type, p.value]));
+      calendarDate = `${byType.year}-${byType.month}-${byType.day}`;
+    }
+    const range = calendarDayRange(calendarDate, timeZone);
+    postedAfter = range.postedAfter.toISOString();
+    postedBefore = range.postedBefore.toISOString();
+    calendarDate = range.calendarDate;
+  } else if (!calendarDate) {
+    calendarDate = String(postedAfter).slice(0, 10);
+  }
+
+  const clamped = clampPostedRangeToAmazon(postedAfter, postedBefore);
+  postedAfter = clamped.postedAfter;
+  postedBefore = clamped.postedBefore;
+
+  const params = validateListTransactionsParams(
+    {
+      postedAfter,
+      postedBefore,
+      marketplaceId,
+      transactionTypes: rawParams?.transactionTypes || 'Shipment,Refund',
+      timezone: timeZone
+    },
+    { timeZone }
+  );
+
+  const processStart = formatTimestamp(processStartMs, timeZone);
+  let stepStartMs = Date.now();
+  const keepTransaction = createTransactionKeepFilter({
+    transactionTypes: params.transactionTypes,
+    accountType: params.accountType
+  });
+  const { transactions, financesTransactionsSeen } = await financesApi.listAllTransactions(
+    params,
+    { keepTransaction }
+  );
+  logStepCompleted('Pull Transactions', stepStartMs, timeZone, {
+    financesTransactions: financesTransactionsSeen,
+    transactionCount: transactions.length
+  });
+
+  stepStartMs = Date.now();
+  const workingTransactions = filterOutAlreadyReleasedDeferred(transactions);
+  const shipmentRefs = collectShipmentCustomerReferences(workingTransactions);
+  const refundIds = collectRefundLookupKeys(workingTransactions);
+  const [salesOrders, creditMemos] = await Promise.all([
+    s4SalesOrderApi.findByCustomerReferences(shipmentRefs),
+    s4CreditMemoApi.findByCustomerReferences(refundIds)
+  ]);
+  const items = buildAmazonS4ExceptionRows(workingTransactions, salesOrders, creditMemos, timeZone, calendarDate);
+  const amountMismatchCount = items.filter((r) => r.category === 'AMOUNT_MISMATCH').length;
+  const missingOrderCount = items.filter((r) => r.category === 'MISSING_ORDER').length;
+  const missingRefundCount = items.filter((r) => r.category === 'MISSING_REFUND').length;
+  const blockedOrderCount = items.filter((r) => r.category === 'BLOCKED_ORDER').length;
+  const blockedRefundCount = items.filter((r) => r.category === 'BLOCKED_REFUND').length;
+  const matchedCount = items.filter((r) => r.category === 'MATCHED').length;
+  const totalCount = items.length;
+  logStepCompleted('Match S/4 exceptions', stepStartMs, timeZone, {
+    s4ShipmentRefs: shipmentRefs.length,
+    s4RefundRefs: refundIds.length,
+    s4SalesOrders: salesOrders.length,
+    s4CreditMemos: creditMemos.length,
+    transactionCount: items.length,
+    matchedCount,
+    amountMismatchCount,
+    missingOrderCount,
+    missingRefundCount,
+    blockedOrderCount,
+    blockedRefundCount
+  });
+
+  if (typeof options.onMetrics === 'function') {
+    options.onMetrics({
+      financesTransactions: financesTransactionsSeen,
+      s4ShipmentRefs: shipmentRefs.length,
+      s4RefundRefs: refundIds.length,
+      s4SalesOrders: salesOrders.length,
+      s4CreditMemos: creditMemos.length,
+      transactionCount: items.length,
+      matchedCount,
+      exceptionCount: items.length - matchedCount
+    });
+  }
+
+  const processEndMs = Date.now();
+  const kpis = aggregateExceptionKpis(workingTransactions, items);
+  return {
+    calendarDate,
+    marketplaceId,
+    timezone: timeZone,
+    postedAfter: formatTimestamp(params.postedAfter, timeZone),
+    postedBefore: formatTimestamp(params.postedBefore, timeZone),
+    amountMismatchCount,
+    missingOrderCount,
+    missingRefundCount,
+    blockedOrderCount,
+    blockedRefundCount,
+    matchedCount,
+    totalCount,
+    items,
+    transactions: workingTransactions,
+    processStart,
+    processEnd: formatTimestamp(processEndMs, timeZone),
+    processTime: `${processEndMs - processStartMs}ms`,
+    ...kpis
+  };
+}
+
+export async function listAmazonS4ExceptionKpis(rawParams, options = {}) {
+  const result = await listAmazonS4Exceptions(rawParams, options);
+  return {
+    calendarDate: result.calendarDate,
+    marketplaceId: result.marketplaceId,
+    timezone: result.timezone,
+    postedAfter: result.postedAfter,
+    postedBefore: result.postedBefore,
+    processTime: result.processTime,
+    releasedShipment: result.releasedShipment,
+    deferredShipment: result.deferredShipment,
+    deferredReleasedShipment: result.deferredReleasedShipment,
+    salesOrderAmountMismatch: result.salesOrderAmountMismatch,
+    missingSalesOrder: result.missingSalesOrder,
+    releasedRefund: result.releasedRefund,
+    deferredRefund: result.deferredRefund,
+    deferredReleasedRefund: result.deferredReleasedRefund,
+    creditMemoAmountMismatch: result.creditMemoAmountMismatch,
+    missingCreditMemo: result.missingCreditMemo
+  };
+}
+
+async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
   const processStartMs = Date.now();
   const {
     financesApi,
@@ -173,7 +366,7 @@ async function runEnrichment(rawParams, options, { missingOnly }) {
   let working = transactions;
   let s4Metrics = null;
 
-  if (missingOnly) {
+  if (deltaOnly) {
     stepStartMs = Date.now();
     const shipmentRefs = collectShipmentCustomerReferences(working);
     const refundIds = collectRefundLookupKeys(working);
@@ -204,7 +397,7 @@ async function runEnrichment(rawParams, options, { missingOnly }) {
       s4PaymentLookups: paymentLookups.length,
       s4PaymentPosted: paymentPostedKeys.size,
       amzShipmentRefunds: beforeCount,
-      missingCount: working.length
+      deltaCount: working.length
     };
     logStepCompleted('Match S/4', stepStartMs, timeZone, s4Metrics);
   }
@@ -295,4 +488,21 @@ function logStepCompleted(step, startedAtMs, timeZone, fields = {}) {
     elapsedMs,
     duration: `${elapsedMs}ms`
   });
+}
+
+/** Amazon listTransactions requires postedBefore more than two minutes in the past. */
+function clampPostedRangeToAmazon(postedAfter, postedBefore) {
+  const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
+  const after = new Date(postedAfter);
+  let before = new Date(postedBefore);
+  if (Number.isNaN(after.getTime()) || Number.isNaN(before.getTime())) {
+    return { postedAfter, postedBefore };
+  }
+  if (before.getTime() > twoMinutesAgo) {
+    before = new Date(twoMinutesAgo);
+  }
+  return {
+    postedAfter: after.toISOString(),
+    postedBefore: before.toISOString()
+  };
 }
