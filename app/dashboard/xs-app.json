@@ -14,6 +14,11 @@
       "cacheControl": "no-cache, no-store, must-revalidate"
     },
     {
+      "source": "^/favicon\\.(ico|png)$",
+      "localDir": "webapp",
+      "authenticationType": "none"
+    },
+    {
       "source": "^/user-api(.*)",
       "target": "$1",
       "service": "sap-approuter-userapi"

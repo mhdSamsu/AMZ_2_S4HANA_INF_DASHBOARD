@@ -199,6 +199,66 @@ describe('OrdersApi v2026-01-01 getOrder', () => {
     }
   });
 
+  it('resets maxCallsBeforeWait counter when 429 recovers on retry (no double wait)', async () => {
+    const sleeps = [];
+    const originalSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...args) => {
+      if (typeof fn === 'function' && ms >= 1) {
+        sleeps.push(ms);
+        return originalSetTimeout(fn, 0, ...args);
+      }
+      return originalSetTimeout(fn, ms, ...args);
+    };
+
+    let callCount = 0;
+    const client = {
+      async get(path, options = {}) {
+        callCount += 1;
+        if (callCount === 2) {
+          if (typeof options.onRetry === 'function') {
+            options.onRetry({ attempt: 1, status: 429, waitMs: 60_000 });
+          }
+          return {
+            order: {
+              recipient: { deliveryAddress: { city: 'X', stateOrRegion: 'Y', countryCode: 'US' } }
+            }
+          };
+        }
+        return {
+          order: {
+            recipient: { deliveryAddress: { city: 'X', stateOrRegion: 'Y', countryCode: 'US' } }
+          }
+        };
+      }
+    };
+
+    try {
+      const api = new OrdersApi(client, {
+        maxCallsBeforeWait: 2,
+        retryWaitMs: 60_000
+      });
+      // O-1 (callsSinceWait: 1)
+      // O-2: 429 retry triggered -> callsSinceWait reset to 0 -> recovers ok (callsSinceWait remains 0)
+      // No proactive pause after O-2!
+      // O-3: ok -> callsSinceWait: 1
+      // O-4: ok -> callsSinceWait: 2 -> proactive pause triggered!
+      const { addresses, stats } = await api.getShippingAddressesByOrderIds([
+        'O-1',
+        'O-2',
+        'O-3',
+        'O-4',
+        'O-5'
+      ]);
+      assert.equal(addresses.size, 5);
+      assert.equal(stats.ordersSuccesses, 5);
+      assert.equal(stats.ordersSuccessesBeforeFirst429, 1);
+      assert.equal(stats.ordersMaxCallWaits, 1);
+      assert.deepEqual(sleeps, [60_000]);
+    } finally {
+      globalThis.setTimeout = originalSetTimeout;
+    }
+  });
+
   it('marks order UNAVAILABLE when recipient address is missing', async () => {
     const client = {
       async get() {
@@ -578,4 +638,59 @@ describe('SpApiClient shared AMZ retry', () => {
       globalThis.setTimeout = originalSetTimeout;
     }
   });
+
+  it('invokes onRetry callback when 429 is encountered', async () => {
+    let attempt = 0;
+    const retryEvents = [];
+    const originalFetch = globalThis.fetch;
+    const originalSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...args) => {
+      if (typeof fn === 'function' && ms >= 1) {
+        return originalSetTimeout(fn, 0, ...args);
+      }
+      return originalSetTimeout(fn, ms, ...args);
+    };
+
+    globalThis.fetch = async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        return {
+          ok: false,
+          status: 429,
+          headers: { get: (h) => (String(h).toLowerCase() === 'retry-after' ? '0' : null) },
+          async text() {
+            return JSON.stringify({ errors: [{ code: 'QuotaExceeded' }] });
+          }
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        async text() {
+          return JSON.stringify({ ok: true });
+        }
+      };
+    };
+
+    try {
+      const client = new SpApiClient({
+        endpoint: 'https://example.invalid',
+        userAgent: 'test',
+        tokenManager: { async getAccessToken() { return 't'; } },
+        timeoutMs: 1000
+      });
+      const data = await client.get('/test', {
+        onRetry: (info) => retryEvents.push(info)
+      });
+      assert.equal(data.ok, true);
+      assert.equal(retryEvents.length, 1);
+      assert.equal(retryEvents[0].status, 429);
+      assert.equal(retryEvents[0].attempt, 1);
+    } finally {
+      globalThis.fetch = originalFetch;
+      globalThis.setTimeout = originalSetTimeout;
+    }
+  });
 });
+

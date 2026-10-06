@@ -18,8 +18,8 @@ import { sleep } from '../shared/sleep.js';
  * - SpApiClient retries 429/5xx/network with fixed retryWaitMs (default 60s)
  * - After every maxCallsBeforeWait successful-or-failed getOrder calls
  *   (default 800), pause retryWaitMs then continue (proactive cool-down)
- * - Real exhausted 429 resets that counter so the next proactive pause is
- *   a full 800 calls later (Amazon already forced waits during retries)
+ * - Any 429 (whether recovered on retry or exhausted) resets that counter so
+ *   the next proactive pause is a full 800 calls later, preventing double-wait
  *
  * The proactive pause emits a distinct warning log
  * (`Orders API proactive cool-down pause`) with reason ORDERS_MAX_CALLS_BEFORE_WAIT
@@ -94,6 +94,7 @@ export class OrdersApi {
 
     for (let i = 0; i < uniqueIds.length; i += 1) {
       const orderId = uniqueIds[i];
+      let retriedOn429 = false;
       try {
         const response = await this.#client.get(
           `${this.#ordersPath}/${encodeURIComponent(orderId)}`,
@@ -105,12 +106,23 @@ export class OrdersApi {
               callIndex: i + 1,
               remainingOrders: uniqueIds.length - i - 1,
               orderIdCount: uniqueIds.length
-            })
+            }),
+            onRetry: ({ status }) => {
+              if (status === 429) {
+                retriedOn429 = true;
+                if (stats.ordersSuccessesBeforeFirst429 === null) {
+                  stats.ordersSuccessesBeforeFirst429 = stats.ordersSuccesses;
+                }
+                // Amazon throttled and we waited retryWaitMs;
+                // reset callsSinceWait so we don't double-wait proactively after recovery.
+                callsSinceWait = 0;
+              }
+            }
           }
         );
 
         stats.ordersCalls += 1;
-        callsSinceWait += 1;
+        callsSinceWait = retriedOn429 ? 0 : callsSinceWait + 1;
         const order = response?.order || response?.payload?.order || null;
         const address = normalizeDeliveryAddress(order?.recipient?.deliveryAddress);
 
@@ -122,7 +134,7 @@ export class OrdersApi {
         });
       } catch (error) {
         stats.ordersCalls += 1;
-        callsSinceWait += 1;
+        callsSinceWait = retriedOn429 ? 0 : callsSinceWait + 1;
         if (error?.statusCode === 404) {
           // Not found is not an enrichment failure — treat like missing address.
           addresses.set(orderId, {

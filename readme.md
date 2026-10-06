@@ -333,7 +333,7 @@ Each request logs timed stages, then a final summary:
 | `ordersCalls` / `ordersSuccesses` / `ordersErrors` | getOrder volume (`ordersErrors` excludes HTTP 404 → `UNAVAILABLE`) |
 | `orders429Count` / `ordersSuccessesBeforeFirst429` | Throttle signal (quota tuning) |
 | `SP-API HTTP 429 received — will retry` | Every real 429 before wait/retry. |
-| `Orders API proactive cool-down pause` | Proactive pause after every **800** getOrder calls since last pause/429 (`reason: ORDERS_MAX_CALLS_BEFORE_WAIT`, then `waitMs` and continue). A real 429 (retries exhausted) resets that counter. |
+| `Orders API proactive cool-down pause` | Proactive pause after every **800** getOrder calls since last pause/429 (`reason: ORDERS_MAX_CALLS_BEFORE_WAIT`, then `waitMs` and continue). Any 429 (whether recovered during retries or exhausted) resets that counter, preventing redundant double-waits. |
 | `Orders getOrder HTTP 429 after retries` | First order whose getOrder still 429 after all retries |
 | `reportFallback` / `reportFallbackCandidates` / `reportHits` | Whether the one XML report ran and how many misses it filled |
 | `reportMs` / `ordersMs` | Timing for lookback / CPI timeout planning |

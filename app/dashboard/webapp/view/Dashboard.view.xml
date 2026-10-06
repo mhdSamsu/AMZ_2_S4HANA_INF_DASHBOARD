@@ -546,7 +546,7 @@
                       <f:Card class="amzKpiCard amzKpiCardMismatch amzKpiCardClickable">
                         <f:header>
                           <f:cards.Header
-                            title="Amount Mismatch"
+                            title="Amt Mismatch"
                             subtitle="Amazon vs S/4 sales order"
                             statusText="KPI 8"
                             interactive="true"
@@ -559,11 +559,11 @@
                               <HBox class="amzKpiTripleMetrics" wrap="Wrap" alignItems="Center">
                                 <VBox class="amzKpiMetricSubCol">
                                   <Text text="{kpi>/salesOrderAmountMismatch/amazonAmountDisplay}" class="amzKpiAmountSub" />
-                                  <Text text="Amazon Amount" class="amzKpiAmountLabel" />
+                                  <Text text="Amz Amt" class="amzKpiAmountLabel" />
                                 </VBox>
                                 <VBox class="amzKpiMetricSubCol">
                                   <Text text="{kpi>/salesOrderAmountMismatch/s4AmountDisplay}" class="amzKpiAmountSub" />
-                                  <Text text="SAP Amount" class="amzKpiAmountLabel" />
+                                  <Text text="SAP Amt" class="amzKpiAmountLabel" />
                                 </VBox>
                                 <VBox class="amzKpiMetricSubCol">
                                   <Text text="{kpi>/salesOrderAmountMismatch/differenceDisplay}" class="amzKpiAmountSub amzKpiDiffAmountZero" visible="{kpi>/salesOrderAmountMismatch/isDiffZero}" />
@@ -603,7 +603,7 @@
                               <VBox>
                                 <Text text="{kpi>/missingSalesOrder/amountDisplay}" class="amzKpiAmount amzKpiAmountZero" visible="{kpi>/missingSalesOrder/isZero}" />
                                 <Text text="{kpi>/missingSalesOrder/amountDisplay}" class="amzKpiAmount amzKpiAmountNonZero" visible="{kpi>/missingSalesOrder/isNonZero}" />
-                                <Text text="Amazon amount" class="amzKpiAmountLabel" />
+                                <Text text="Amz Amt" class="amzKpiAmountLabel" />
                               </VBox>
                               <HBox alignItems="End" class="amzKpiFooter">
                                 <VBox alignItems="End">
@@ -891,9 +891,9 @@
 
                       <!-- 8. Total Amount and Count Amount Mismatch Credit Memo Request -->
                       <f:Card class="amzKpiCard amzKpiCardMismatch amzKpiCardClickable">
-                        <f:header>
-                          <f:cards.Header
-                            title="Amount Mismatch"
+                         <f:header>
+                           <f:cards.Header
+                            title="Amt Mismatch"
                             subtitle="Amazon vs S/4 credit memo"
                             statusText="KPI 8"
                             interactive="true"
@@ -906,11 +906,11 @@
                               <HBox class="amzKpiTripleMetrics" wrap="Wrap" alignItems="Center">
                                 <VBox class="amzKpiMetricSubCol">
                                   <Text text="{kpi>/creditMemoAmountMismatch/amazonAmountDisplay}" class="amzKpiAmountSub" />
-                                  <Text text="Amazon Amount" class="amzKpiAmountLabel" />
+                                  <Text text="Amz Amt" class="amzKpiAmountLabel" />
                                 </VBox>
                                 <VBox class="amzKpiMetricSubCol">
                                   <Text text="{kpi>/creditMemoAmountMismatch/s4AmountDisplay}" class="amzKpiAmountSub" />
-                                  <Text text="SAP Amount" class="amzKpiAmountLabel" />
+                                  <Text text="SAP Amt" class="amzKpiAmountLabel" />
                                 </VBox>
                                 <VBox class="amzKpiMetricSubCol">
                                   <Text text="{kpi>/creditMemoAmountMismatch/differenceDisplay}" class="amzKpiAmountSub amzKpiDiffAmountZero" visible="{kpi>/creditMemoAmountMismatch/isDiffZero}" />
@@ -950,7 +950,7 @@
                               <VBox>
                                 <Text text="{kpi>/missingCreditMemo/amountDisplay}" class="amzKpiAmount amzKpiAmountZero" visible="{kpi>/missingCreditMemo/isZero}" />
                                 <Text text="{kpi>/missingCreditMemo/amountDisplay}" class="amzKpiAmount amzKpiAmountNonZero" visible="{kpi>/missingCreditMemo/isNonZero}" />
-                                <Text text="Amazon amount" class="amzKpiAmountLabel" />
+                                <Text text="Amz Amt" class="amzKpiAmountLabel" />
                               </VBox>
                               <HBox alignItems="End" class="amzKpiFooter">
                                 <VBox alignItems="End">
@@ -1195,17 +1195,17 @@
                     <Title text="{exceptions>/matchedDisplay}" level="H4" class="amzExceptionChipValue" />
                   </VBox>
 
-                  <!-- 2. Amount Mismatch -->
+                  <!-- 2. Amt Mismatch -->
                   <VBox id="dashChipAmountMismatch" class="{= ${exceptions>/isMismatchActive} ? 'amzExceptionChip amzExceptionChipMismatch amzExceptionChipClickable amzKpiTileSelected' : 'amzExceptionChip amzExceptionChipMismatch amzExceptionChipClickable' }">
                     <HBox justifyContent="SpaceBetween" alignItems="Center" class="amzKpiTileTop">
-                      <Text text="Amount Mismatch" class="amzExceptionChipLabel" />
+                      <Text text="Amt Mismatch" class="amzExceptionChipLabel" />
                       <Button
                         icon="{= ${exceptions>/isMismatchActive} ? 'sap-icon://accept' : 'sap-icon://filter' }"
                         text="{= ${exceptions>/isMismatchActive} ? 'Active' : 'Filter' }"
                         type="{= ${exceptions>/isMismatchActive} ? 'Emphasized' : 'Transparent' }"
                         press=".onFilterAmountMismatch"
                         class="{= ${exceptions>/isMismatchActive} ? 'amzChipFilterBtn amzChipFilterBtnActive' : 'amzChipFilterBtn' }"
-                        tooltip="{= ${exceptions>/isMismatchActive} ? 'Active filter: Amount Mismatch (click to clear)' : 'Click to filter by Amount Mismatch' }" />
+                        tooltip="{= ${exceptions>/isMismatchActive} ? 'Active filter: Amt Mismatch (click to clear)' : 'Click to filter by Amt Mismatch' }" />
                     </HBox>
                     <Title text="{exceptions>/amountMismatchDisplay}" level="H4" class="amzExceptionChipValue" />
                   </VBox>
@@ -1314,7 +1314,7 @@
                         <core:Item key="ALL" text="All Transactions" />
                         <core:Item key="EXCEPTIONS_ONLY" text="Exceptions Only" />
                         <core:Item key="MATCHED" text="Matched" />
-                        <core:Item key="AMOUNT_MISMATCH" text="Amount Mismatch" />
+                        <core:Item key="AMOUNT_MISMATCH" text="Amt Mismatch" />
                         <core:Item key="MISSING_ORDER" text="Missing Order" />
                         <core:Item key="MISSING_REFUND" text="Missing Refund" />
                         <core:Item key="BLOCKED_ORDER" text="Blocked Order (62)" />
@@ -1394,7 +1394,7 @@
                               class="amzColFilterControl"
                               tooltip="Filter Category">
                               <core:Item key="ALL" text="All Categories" />
-                              <core:Item key="AMOUNT_MISMATCH" text="Amount Mismatch" />
+                              <core:Item key="AMOUNT_MISMATCH" text="Amt Mismatch" />
                               <core:Item key="MISSING_ORDER" text="Missing Order" />
                               <core:Item key="MISSING_REFUND" text="Missing Refund" />
                               <core:Item key="BLOCKED_ORDER" text="Block (62)" />
@@ -1431,8 +1431,8 @@
                         <header>
                           <VBox class="amzColHeaderBox" width="100%">
                             <HBox alignItems="Center" class="amzColHeaderTop">
-                              <Link text="Account Type" class="amzColHeaderLink" press=".onSortAccountType" tooltip="Sort Account Type" />
-                              <core:Icon src="{exceptions>/sortIcon_accountType}" press=".onSortAccountType" class="amzColSortIcon" tooltip="Sort Account Type" />
+                              <Link text="Acct Type" class="amzColHeaderLink" press=".onSortAccountType" tooltip="Sort Acct Type" />
+                              <core:Icon src="{exceptions>/sortIcon_accountType}" press=".onSortAccountType" class="amzColSortIcon" tooltip="Sort Acct Type" />
                             </HBox>
                             <Select
                               selectedKey="{exceptions>/colFilter_accountType}"
@@ -1440,7 +1440,7 @@
                               change=".onColFilterChange"
                               width="100%"
                               class="amzColFilterControl"
-                              tooltip="Filter Account Type">
+                              tooltip="Filter Acct Type">
                               <core:Item key="{exceptions>key}" text="{exceptions>text}" />
                             </Select>
                           </VBox>
@@ -1464,8 +1464,8 @@
                         <header>
                           <VBox class="amzColHeaderBox" width="100%">
                             <HBox alignItems="Center" class="amzColHeaderTop">
-                              <Link text="Amazon Document" class="amzColHeaderLink" press=".onSortDocumentId" tooltip="Sort Amazon Document" />
-                              <core:Icon src="{exceptions>/sortIcon_documentId}" press=".onSortDocumentId" class="amzColSortIcon" tooltip="Sort Amazon Document" />
+                              <Link text="Amz Document" class="amzColHeaderLink" press=".onSortDocumentId" tooltip="Sort Amz Document" />
+                              <core:Icon src="{exceptions>/sortIcon_documentId}" press=".onSortDocumentId" class="amzColSortIcon" tooltip="Sort Amz Document" />
                             </HBox>
                           </VBox>
                         </header>
@@ -1530,8 +1530,8 @@
                         <header>
                           <VBox class="amzColHeaderBox" width="100%">
                             <HBox justifyContent="End" alignItems="Center" class="amzColHeaderTop">
-                              <Link text="Amazon Amount" class="amzColHeaderLink" press=".onSortAmazonAmount" tooltip="Sort Amazon Amount" />
-                              <core:Icon src="{exceptions>/sortIcon_amazonAmount}" press=".onSortAmazonAmount" class="amzColSortIcon" tooltip="Sort Amazon Amount" />
+                              <Link text="Amz Amt" class="amzColHeaderLink" press=".onSortAmazonAmount" tooltip="Sort Amz Amt" />
+                              <core:Icon src="{exceptions>/sortIcon_amazonAmount}" press=".onSortAmazonAmount" class="amzColSortIcon" tooltip="Sort Amz Amt" />
                             </HBox>
                           </VBox>
                         </header>
@@ -1542,8 +1542,8 @@
                         <header>
                           <VBox class="amzColHeaderBox" width="100%">
                             <HBox justifyContent="End" alignItems="Center" class="amzColHeaderTop">
-                              <Link text="SAP Amount" class="amzColHeaderLink" press=".onSortS4Amount" tooltip="Sort SAP Amount" />
-                              <core:Icon src="{exceptions>/sortIcon_s4Amount}" press=".onSortS4Amount" class="amzColSortIcon" tooltip="Sort SAP Amount" />
+                              <Link text="SAP Amt" class="amzColHeaderLink" press=".onSortS4Amount" tooltip="Sort SAP Amt" />
+                              <core:Icon src="{exceptions>/sortIcon_s4Amount}" press=".onSortS4Amount" class="amzColSortIcon" tooltip="Sort SAP Amt" />
                             </HBox>
                           </VBox>
                         </header>

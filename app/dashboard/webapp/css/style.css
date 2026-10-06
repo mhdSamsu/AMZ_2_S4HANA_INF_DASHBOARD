@@ -91,6 +91,12 @@ body {
   overflow: hidden !important;
 }
 
+.wrap {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
 
 /* ── Application Shell ─────────────────────────────────────────── */
 .amzDashShell {
@@ -1303,9 +1309,11 @@ html.sap-desktop .amzDashTabBar .sapMITBText,
   border-left: 3.5px solid #16a34a !important;
   background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%) !important;
 }
+
 .amzExceptionChipMatched .amzExceptionChipLabel {
   color: #166534 !important;
 }
+
 .amzExceptionChipMatched .amzExceptionChipValue {
   color: #15803d !important;
 }
@@ -1315,9 +1323,11 @@ html.sap-desktop .amzDashTabBar .sapMITBText,
   border-left: 3.5px solid #ea580c !important;
   background: linear-gradient(180deg, #ffffff 0%, #fff7ed 100%) !important;
 }
+
 .amzExceptionChipMismatch .amzExceptionChipLabel {
   color: #9a3412 !important;
 }
+
 .amzExceptionChipMismatch .amzExceptionChipValue {
   color: #c2410c !important;
 }
@@ -1327,9 +1337,11 @@ html.sap-desktop .amzDashTabBar .sapMITBText,
   border-left: 3.5px solid #dc2626 !important;
   background: linear-gradient(180deg, #ffffff 0%, #fef2f2 100%) !important;
 }
+
 .amzExceptionChipOrder .amzExceptionChipLabel {
   color: #991b1b !important;
 }
+
 .amzExceptionChipOrder .amzExceptionChipValue {
   color: #b91c1c !important;
 }
@@ -1339,9 +1351,11 @@ html.sap-desktop .amzDashTabBar .sapMITBText,
   border-left: 3.5px solid #7c3aed !important;
   background: linear-gradient(180deg, #ffffff 0%, #faf5ff 100%) !important;
 }
+
 .amzExceptionChipRefund .amzExceptionChipLabel {
   color: #5b21b6 !important;
 }
+
 .amzExceptionChipRefund .amzExceptionChipValue {
   color: #6d28d9 !important;
 }
@@ -1351,9 +1365,11 @@ html.sap-desktop .amzDashTabBar .sapMITBText,
   border-left: 3.5px solid #d97706 !important;
   background: linear-gradient(180deg, #ffffff 0%, #fffbeb 100%) !important;
 }
+
 .amzExceptionChipBlocked .amzExceptionChipLabel {
   color: #92400e !important;
 }
+
 .amzExceptionChipBlocked .amzExceptionChipValue {
   color: #b45309 !important;
 }
@@ -1366,18 +1382,23 @@ html.sap-desktop .amzDashTabBar .sapMITBText,
   transform: translateY(-2px) !important;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12) !important;
 }
+
 .amzExceptionChipMatched.amzExceptionChipClickable:hover {
   border-color: #4ade80 !important;
 }
+
 .amzExceptionChipMismatch.amzExceptionChipClickable:hover {
   border-color: #fb923c !important;
 }
+
 .amzExceptionChipOrder.amzExceptionChipClickable:hover {
   border-color: #f87171 !important;
 }
+
 .amzExceptionChipRefund.amzExceptionChipClickable:hover {
   border-color: #c084fc !important;
 }
+
 .amzExceptionChipBlocked.amzExceptionChipClickable:hover {
   border-color: #facc15 !important;
 }
@@ -1407,24 +1428,28 @@ html.sap-desktop .amzDashTabBar .sapMITBText,
   background: #f0fdf4 !important;
   box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18), 0 3px 8px rgba(22, 163, 74, 0.1) !important;
 }
+
 .amzExceptionChipMismatch.amzKpiTileSelected {
   border-color: #ea580c !important;
   border-left-color: #ea580c !important;
   background: #fff7ed !important;
   box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.18), 0 3px 8px rgba(234, 88, 12, 0.1) !important;
 }
+
 .amzExceptionChipOrder.amzKpiTileSelected {
   border-color: #dc2626 !important;
   border-left-color: #dc2626 !important;
   background: #fef2f2 !important;
   box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.18), 0 3px 8px rgba(220, 38, 38, 0.1) !important;
 }
+
 .amzExceptionChipRefund.amzKpiTileSelected {
   border-color: #7c3aed !important;
   border-left-color: #7c3aed !important;
   background: #faf5ff !important;
   box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.18), 0 3px 8px rgba(124, 58, 237, 0.1) !important;
 }
+
 .amzExceptionChipBlocked.amzKpiTileSelected {
   border-color: #d97706 !important;
   border-left-color: #d97706 !important;
@@ -1545,21 +1570,25 @@ html body .amzChipFilterBtnActive:hover .sapMBtnInner {
   background: #16a34a !important;
   border-color: #16a34a !important;
 }
+
 .amzExceptionChipMismatch.amzKpiTileSelected .amzChipFilterBtnActive .sapMBtnInner,
 .amzExceptionChipMismatch .sapMBtn.amzChipFilterBtn.sapMBtnEmphasized .sapMBtnInner {
   background: #ea580c !important;
   border-color: #ea580c !important;
 }
+
 .amzExceptionChipOrder.amzKpiTileSelected .amzChipFilterBtnActive .sapMBtnInner,
 .amzExceptionChipOrder .sapMBtn.amzChipFilterBtn.sapMBtnEmphasized .sapMBtnInner {
   background: #dc2626 !important;
   border-color: #dc2626 !important;
 }
+
 .amzExceptionChipRefund.amzKpiTileSelected .amzChipFilterBtnActive .sapMBtnInner,
 .amzExceptionChipRefund .sapMBtn.amzChipFilterBtn.sapMBtnEmphasized .sapMBtnInner {
   background: #7c3aed !important;
   border-color: #7c3aed !important;
 }
+
 .amzExceptionChipBlocked.amzKpiTileSelected .amzChipFilterBtnActive .sapMBtnInner,
 .amzExceptionChipBlocked .sapMBtn.amzChipFilterBtn.sapMBtnEmphasized .sapMBtnInner {
   background: #d97706 !important;
