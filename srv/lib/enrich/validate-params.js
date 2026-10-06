@@ -229,3 +229,183 @@ function parseIsoDate(value, field, timeZone) {
   }
   return date;
 }
+
+/**
+ * Validate SP-API listFinancialEventGroups query parameters.
+ * Reference: https://developer-docs.amazon/sp-api/reference/listfinancialeventgroups
+ *
+ * Parameters:
+ * - MaxResultsPerPage: integer (1..100)
+ * - FinancialEventGroupStartedBefore: ISO 8601 date-time (> startedAfter, > 2 min ago, <= 180 days apart)
+ * - FinancialEventGroupStartedAfter: ISO 8601 date-time (> 2 min ago)
+ * - NextToken: string
+ *
+ * @param {object} params
+ * @param {{ timeZone?: string|null }} [options]
+ * @returns {{
+ *   MaxResultsPerPage?: number,
+ *   FinancialEventGroupStartedBefore?: string,
+ *   FinancialEventGroupStartedAfter?: string,
+ *   NextToken?: string
+ * }}
+ */
+export function validateListFinancialEventGroupsParams(params = {}, options = {}) {
+  const timeZone = options.timeZone || null;
+  const maxResultsRaw = params.MaxResultsPerPage ?? params.maxResultsPerPage;
+  const startedBeforeRaw =
+    params.FinancialEventGroupStartedBefore ?? params.financialEventGroupStartedBefore;
+  const startedAfterRaw =
+    params.FinancialEventGroupStartedAfter ?? params.financialEventGroupStartedAfter;
+  const nextTokenRaw = params.NextToken ?? params.nextToken;
+
+  let maxResults;
+  if (maxResultsRaw !== undefined && maxResultsRaw !== null && maxResultsRaw !== '') {
+    maxResults = Number(maxResultsRaw);
+    if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > 100) {
+      throw validationError('MaxResultsPerPage must be an integer between 1 and 100.');
+    }
+  }
+
+  const after = startedAfterRaw
+    ? parseIsoDate(startedAfterRaw, 'FinancialEventGroupStartedAfter', timeZone)
+    : null;
+  let before = startedBeforeRaw
+    ? parseIsoDate(startedBeforeRaw, 'FinancialEventGroupStartedBefore', timeZone)
+    : null;
+
+  const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
+  if (after && after.getTime() > twoMinutesAgo) {
+    throw validationError(
+      'FinancialEventGroupStartedAfter must be more than two minutes before the request time.'
+    );
+  }
+  if (before && before.getTime() > twoMinutesAgo) {
+    before = new Date(twoMinutesAgo);
+  }
+
+  if (after && before && before <= after) {
+    throw validationError(
+      'FinancialEventGroupStartedBefore must be later than FinancialEventGroupStartedAfter.'
+    );
+  }
+
+  if (after && before) {
+    const dayMs = 24 * 60 * 60 * 1000;
+    if ((before - after) / dayMs > MAX_RANGE_DAYS) {
+      throw validationError(
+        `FinancialEventGroupStartedAfter and FinancialEventGroupStartedBefore must be at most ${MAX_RANGE_DAYS} days apart.`
+      );
+    }
+  }
+
+  return {
+    MaxResultsPerPage: maxResults,
+    FinancialEventGroupStartedAfter: after ? after.toISOString() : undefined,
+    FinancialEventGroupStartedBefore: before ? before.toISOString() : undefined,
+    NextToken: nextTokenRaw ? String(nextTokenRaw).trim() : undefined
+  };
+}
+
+/**
+ * Validate standard Amazon SP-API Finances v2024-06-19 listTransactions query parameters.
+ * Reference: https://developer-docs.amazon.com/sp-api/docs/finances-api-v2024-06-19-reference
+ *
+ * Parameters:
+ * - postedAfter: ISO 8601 date-time (> 2 min ago; required if relatedIdentifier and nextToken are not provided)
+ * - postedBefore: ISO 8601 date-time (> postedAfter, > 2 min ago, <= 180 days apart)
+ * - marketplaceId: string
+ * - transactionStatus: DEFERRED | RELEASED | DEFERRED_RELEASED
+ * - relatedIdentifierName: FINANCIAL_EVENT_GROUP_ID | ORDER_ID
+ * - relatedIdentifierValue: string
+ * - nextToken: string
+ *
+ * @param {object} params
+ * @param {{ timeZone?: string|null }} [options]
+ * @returns {{
+ *   postedAfter?: string,
+ *   postedBefore?: string,
+ *   marketplaceId?: string,
+ *   transactionStatus?: string,
+ *   relatedIdentifierName?: string,
+ *   relatedIdentifierValue?: string,
+ *   nextToken?: string
+ * }}
+ */
+export function validateStandardListTransactionsParams(params = {}, options = {}) {
+  const timeZone = options.timeZone || null;
+  const postedAfter = params.postedAfter ?? params.PostedAfter;
+  const postedBefore = params.postedBefore ?? params.PostedBefore;
+  const marketplaceId = params.marketplaceId ?? params.MarketplaceId;
+  const transactionStatus = params.transactionStatus ?? params.TransactionStatus;
+  const relatedIdentifierName = params.relatedIdentifierName ?? params.RelatedIdentifierName;
+  const relatedIdentifierValue = params.relatedIdentifierValue ?? params.RelatedIdentifierValue;
+  const nextToken = params.nextToken ?? params.NextToken;
+
+  const hasRelatedFilter = Boolean(relatedIdentifierName || relatedIdentifierValue);
+
+  if (hasRelatedFilter) {
+    if (!relatedIdentifierName || !relatedIdentifierValue) {
+      throw validationError(
+        'relatedIdentifierName and relatedIdentifierValue must be provided together.'
+      );
+    }
+    if (!RELATED_IDENTIFIER_NAMES.has(relatedIdentifierName)) {
+      throw validationError(
+        `relatedIdentifierName must be one of: ${[...RELATED_IDENTIFIER_NAMES].join(', ')}`
+      );
+    }
+  }
+
+  if (!postedAfter && !hasRelatedFilter && !nextToken) {
+    throw validationError(
+      'postedAfter is required when relatedIdentifierName/Value and nextToken are not provided.'
+    );
+  }
+
+  const after = postedAfter ? parseIsoDate(postedAfter, 'postedAfter', timeZone) : null;
+  let before = postedBefore ? parseIsoDate(postedBefore, 'postedBefore', timeZone) : null;
+
+  const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
+  if (after && after.getTime() > twoMinutesAgo) {
+    throw validationError('postedAfter must be more than two minutes before the request time.');
+  }
+  if (before && before.getTime() > twoMinutesAgo) {
+    before = new Date(twoMinutesAgo);
+  }
+
+  if (after && before && before <= after) {
+    throw validationError('postedBefore must be later than postedAfter.');
+  }
+
+  if (after && before) {
+    const dayMs = 24 * 60 * 60 * 1000;
+    if ((before - after) / dayMs > MAX_RANGE_DAYS) {
+      throw validationError(
+        `postedAfter and postedBefore must be at most ${MAX_RANGE_DAYS} days apart.`
+      );
+    }
+  }
+
+  const VALID_STATUSES = new Set(['DEFERRED', 'RELEASED', 'DEFERRED_RELEASED']);
+  if (transactionStatus && !VALID_STATUSES.has(transactionStatus)) {
+    throw validationError(
+      `transactionStatus must be one of: ${[...VALID_STATUSES].join(', ')}`
+    );
+  }
+
+  if (marketplaceId && !/^[A-Z0-9]{10,20}$/i.test(marketplaceId)) {
+    throw validationError('marketplaceId format looks invalid.');
+  }
+
+  return {
+    postedAfter: after ? after.toISOString() : undefined,
+    postedBefore: before ? before.toISOString() : undefined,
+    marketplaceId: marketplaceId || undefined,
+    transactionStatus: transactionStatus || undefined,
+    relatedIdentifierName: relatedIdentifierName || undefined,
+    relatedIdentifierValue: relatedIdentifierValue || undefined,
+    nextToken: nextToken ? String(nextToken).trim() : undefined
+  };
+}
+
+

@@ -6,6 +6,8 @@ import {
   listDeltaTransactionsWithShippingAddress,
   listAmazonS4Exceptions,
   listAmazonS4ExceptionKpis,
+  listFinancialEventGroups,
+  getStandardTransactions,
   getServices,
   resetServicesCache
 } from './lib/enrich/transaction-enricher.js';
@@ -15,7 +17,14 @@ import {
   mapErrorToCds as sharedMapErrorToCds
 } from './lib/shared/error-mapping.js';
 
-export { sanitizeErrorMessageForLog, handleGetOrderShippingAddress };
+export {
+  sanitizeErrorMessageForLog,
+  handleGetOrderShippingAddress,
+  handleListFinancialEventGroups,
+  requestFinancialEventGroupsParamsForLog,
+  handleStandardListTransactions,
+  requestStandardTransactionsParamsForLog
+};
 
 const LOG = cds.log('amazon-transactions');
 
@@ -53,6 +62,18 @@ export default class AmazonTransactionsService extends cds.ApplicationService {
 
     this.on('getOrderShippingAddress', (req) =>
       handleGetOrderShippingAddress(req)
+    );
+
+    this.on('listFinancialEventGroups', (req) =>
+      handleListFinancialEventGroups(req)
+    );
+
+    this.on('listTransactions', (req) =>
+      handleStandardListTransactions(req)
+    );
+
+    this.on('listTransaction', (req) =>
+      handleStandardListTransactions(req)
     );
 
     return super.init();
@@ -394,4 +415,78 @@ async function handleGetOrderShippingAddress(req, servicesOverride = null) {
     };
   }
 }
+
+async function handleListFinancialEventGroups(req, servicesOverride = null) {
+  const params = req.data || {};
+  try {
+    const result = await listFinancialEventGroups(params, servicesOverride);
+    LOG.info('listFinancialEventGroups completed', {
+      request: requestFinancialEventGroupsParamsForLog(params),
+      groupCount: result?.payload?.FinancialEventGroupList?.length ?? 0,
+      hasNextToken: Boolean(result?.payload?.NextToken)
+    });
+    return result;
+  } catch (error) {
+    LOG.error('listFinancialEventGroups failed', {
+      request: requestFinancialEventGroupsParamsForLog(params),
+      code: error.code || 'UNEXPECTED_ERROR',
+      statusCode: error.statusCode || 500,
+      message: sanitizeErrorMessageForLog(error)
+    });
+    return mapErrorToCds(req, error);
+  }
+}
+
+function requestFinancialEventGroupsParamsForLog(params = {}) {
+  const maxResults = params.MaxResultsPerPage ?? params.maxResultsPerPage;
+  const startedBefore =
+    params.FinancialEventGroupStartedBefore ?? params.financialEventGroupStartedBefore;
+  const startedAfter =
+    params.FinancialEventGroupStartedAfter ?? params.financialEventGroupStartedAfter;
+  const nextToken = params.NextToken ?? params.nextToken;
+  return Object.fromEntries(
+    Object.entries({
+      MaxResultsPerPage: maxResults,
+      FinancialEventGroupStartedBefore: startedBefore,
+      FinancialEventGroupStartedAfter: startedAfter,
+      hasNextToken: Boolean(nextToken)
+    }).filter(([, v]) => v !== undefined && v !== null && v !== '')
+  );
+}
+
+async function handleStandardListTransactions(req, servicesOverride = null) {
+  const params = req.data || {};
+  try {
+    const result = await getStandardTransactions(params, servicesOverride);
+    LOG.info('listTransactions completed', {
+      request: requestStandardTransactionsParamsForLog(params),
+      transactionCount: result?.payload?.transactions?.length ?? 0,
+      hasNextToken: Boolean(result?.payload?.nextToken)
+    });
+    return result;
+  } catch (error) {
+    LOG.error('listTransactions failed', {
+      request: requestStandardTransactionsParamsForLog(params),
+      code: error.code || 'UNEXPECTED_ERROR',
+      statusCode: error.statusCode || 500,
+      message: sanitizeErrorMessageForLog(error)
+    });
+    return mapErrorToCds(req, error);
+  }
+}
+
+function requestStandardTransactionsParamsForLog(params = {}) {
+  return Object.fromEntries(
+    Object.entries({
+      postedAfter: params.postedAfter,
+      postedBefore: params.postedBefore,
+      marketplaceId: params.marketplaceId,
+      transactionStatus: params.transactionStatus,
+      relatedIdentifierName: params.relatedIdentifierName,
+      relatedIdentifierValue: params.relatedIdentifierValue,
+      hasNextToken: Boolean(params.nextToken)
+    }).filter(([, v]) => v !== undefined && v !== null && v !== '')
+  );
+}
+
 

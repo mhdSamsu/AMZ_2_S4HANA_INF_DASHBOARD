@@ -168,13 +168,19 @@ function mediaQuality(accept, pattern) {
   return best;
 }
 
-function pickRootTag(req) {
+export function pickRootTag(req) {
   const path = String(req.path || req.url || '');
   if (
     path.includes('listTransactionsWithShippingAddress') ||
     path.includes('listDeltaTransactionsWithShippingAddress')
   ) {
     return 'ListTransactionsResult';
+  }
+  if (path.includes('listFinancialEventGroups')) {
+    return 'ListFinancialEventGroupsResponse';
+  }
+  if (path.includes('listTransactions') || path.includes('listTransaction')) {
+    return 'ListTransactionsResponse';
   }
   return 'response';
 }

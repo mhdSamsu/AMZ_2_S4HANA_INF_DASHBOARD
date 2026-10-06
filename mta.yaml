@@ -35,6 +35,7 @@ modules:
       # Amazon SP-API resource paths (no host — host comes from Destination URL)
       SP_API_ORDERS_PATH: /orders/2026-01-01/orders
       SP_API_FINANCES_TRANSACTIONS_PATH: /finances/2024-06-19/transactions
+      SP_API_FINANCIAL_EVENT_GROUPS_PATH: /finances/v0/financialEventGroups
       SP_API_CREATE_REPORT_PATH: /reports/2021-06-30/reports
       SP_API_REPORT_DOCUMENT_PATH: /reports/2021-06-30/documents
       SP_API_ORDERS_MAX_CALLS_BEFORE_WAIT: 600

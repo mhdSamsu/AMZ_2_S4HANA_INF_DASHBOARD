@@ -442,7 +442,7 @@ sap.ui.define([
         items.map((i) => (i.accountType || "").toString().trim()).filter(Boolean)
       )).sort();
       const accountTypeItems = [
-        { key: "ALL", text: "All Account Types" },
+        { key: "ALL", text: "All Acct Types" },
         ...uniqueAccountTypes.map((v) => ({ key: v, text: v }))
       ];
       model.setProperty("/availableAccountTypes", accountTypeItems);
@@ -1057,7 +1057,7 @@ sap.ui.define([
         const catLabels = {
           EXCEPTIONS_ONLY: "Exceptions Only",
           MATCHED: "Matched",
-          AMOUNT_MISMATCH: "Amount Mismatch",
+          AMOUNT_MISMATCH: "Amt Mismatch",
           MISSING_ORDER: "Missing Order",
           MISSING_REFUND: "Missing Refund",
           BLOCKED_ORDER: "Blocked Order (62)",
@@ -1069,13 +1069,13 @@ sap.ui.define([
         activeChips.push({ filterKey: "type", label: `Type: ${colType}` });
       }
       if (hasAccountTypeFilter) {
-        activeChips.push({ filterKey: "accountType", label: `Account Type: ${colAccountType}` });
+        activeChips.push({ filterKey: "accountType", label: `Acct Type: ${colAccountType}` });
       }
       if (hasOrderIdFilter) {
         activeChips.push({ filterKey: "orderId", label: `Order ID: ${colOrderId}` });
       }
       if (hasDocIdFilter) {
-        activeChips.push({ filterKey: "documentId", label: `Amazon Doc: ${colDocId}` });
+        activeChips.push({ filterKey: "documentId", label: `Amz Doc: ${colDocId}` });
       }
       if (hasPostedDateFilter) {
         activeChips.push({ filterKey: "postedDate", label: `Posted Date: ${colPostedDate}` });
@@ -1087,7 +1087,7 @@ sap.ui.define([
         activeChips.push({ filterKey: "settlement", label: `Settlement: ${colSettlement}` });
       }
       if (hasAmzAmountFilter) {
-        activeChips.push({ filterKey: "amazonAmount", label: `Amazon Amt: ${colAmzAmount}` });
+        activeChips.push({ filterKey: "amazonAmount", label: `Amz Amt: ${colAmzAmount}` });
       }
       if (hasS4AmountFilter) {
         activeChips.push({ filterKey: "s4Amount", label: `SAP Amt: ${colS4Amount}` });
@@ -1163,7 +1163,7 @@ sap.ui.define([
 
       model.setProperty("/subtotalAmazonAmount", subtotalAmz);
       model.setProperty("/subtotalAmazonAmountDisplay", `${this._amountFormat.format(subtotalAmz)} USD`);
-      model.setProperty("/subtotalAmazonBadge", `Amazon: ${this._amountFormat.format(subtotalAmz)} USD`);
+      model.setProperty("/subtotalAmazonBadge", `Amz: ${this._amountFormat.format(subtotalAmz)} USD`);
       model.setProperty("/subtotalS4Amount", subtotalS4);
       model.setProperty("/subtotalS4AmountDisplay", `${this._amountFormat.format(subtotalS4)} USD`);
       model.setProperty("/subtotalSapBadge", `SAP: ${this._amountFormat.format(subtotalS4)} USD`);
@@ -1203,13 +1203,14 @@ sap.ui.define([
       const labelMap = {
         categoryLabel: "Category",
         transactionType: "Type",
+        accountType: "Acct Type",
         orderId: "Order ID",
-        documentId: "Amazon Document",
+        documentId: "Amz Document",
         postedDate: "Posted Date (PST)",
         finEventGroup: "Fin Event Group",
         settlement: "Settlement",
-        amazonAmount: "Amazon Amount",
-        s4Amount: "SAP Amount",
+        amazonAmount: "Amz Amt",
+        s4Amount: "SAP Amt",
         s4Document: "SAP SD Document",
         s4DocumentDate: "SAP Document Date",
         transactionStatus: "Status"
@@ -1268,7 +1269,7 @@ sap.ui.define([
       model.setProperty("/sortOrder", "desc");
       this._updateSortIcons(model, "amazonAmount", "desc");
       this._applyCategoryFilter();
-      MessageToast.show("Sorted: Amazon Amount (High → Low)");
+      MessageToast.show("Sorted: Amz Amt (High → Low)");
     },
 
     onSortAmazonAmountAsc() {
@@ -1278,7 +1279,7 @@ sap.ui.define([
       model.setProperty("/sortOrder", "asc");
       this._updateSortIcons(model, "amazonAmount", "asc");
       this._applyCategoryFilter();
-      MessageToast.show("Sorted: Amazon Amount (Low → High)");
+      MessageToast.show("Sorted: Amz Amt (Low → High)");
     },
 
     onSortS4AmountDesc() {
@@ -1288,7 +1289,7 @@ sap.ui.define([
       model.setProperty("/sortOrder", "desc");
       this._updateSortIcons(model, "s4Amount", "desc");
       this._applyCategoryFilter();
-      MessageToast.show("Sorted: SAP Amount (High → Low)");
+      MessageToast.show("Sorted: SAP Amt (High → Low)");
     },
 
     onSortOrderIdAsc() {
@@ -1355,13 +1356,13 @@ sap.ui.define([
         "Category": row.categoryLabel || row.category || "",
         "Category Code": row.category || "",
         "Type": row.transactionType || "",
-        "Account Type": row.accountType || "",
+        "Acct Type": row.accountType || "",
         "Order ID": row.orderId || "",
-        "Amazon Document": row.documentId || "",
+        "Amz Document": row.documentId || "",
         "Fin Event Group": row.finEventGroup || "",
         "Settlement": row.settlement || "",
-        "Amazon Amount": row.amazonAmount !== null && row.amazonAmount !== undefined ? Number(row.amazonAmount) : null,
-        "SAP Amount": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
+        "Amz Amt": row.amazonAmount !== null && row.amazonAmount !== undefined ? Number(row.amazonAmount) : null,
+        "SAP Amt": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
         "Currency": row.currency || "USD",
         "SAP SD Document": row.s4Document || "",
         "SAP Document Date": row.s4DocumentDate || "",
@@ -1428,13 +1429,13 @@ sap.ui.define([
         "Category": row.categoryLabel || row.category || "",
         "Category Code": row.category || "",
         "Type": row.transactionType || "",
-        "Account Type": row.accountType || "",
+        "Acct Type": row.accountType || "",
         "Order ID": row.orderId || "",
-        "Amazon Document": row.documentId || "",
+        "Amz Document": row.documentId || "",
         "Fin Event Group": row.finEventGroup || "",
         "Settlement": row.settlement || "",
-        "Amazon Amount": row.amazonAmount !== null && row.amazonAmount !== undefined ? Number(row.amazonAmount) : null,
-        "SAP Amount": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
+        "Amz Amt": row.amazonAmount !== null && row.amazonAmount !== undefined ? Number(row.amazonAmount) : null,
+        "SAP Amt": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
         "Currency": row.currency || "USD",
         "SAP SD Document": row.s4Document || "",
         "SAP Document Date": row.s4DocumentDate || "",
@@ -1474,13 +1475,13 @@ sap.ui.define([
         "Category": row.categoryLabel || row.category || "",
         "Category Code": row.category || "",
         "Type": row.transactionType || "",
-        "Account Type": row.accountType || "",
+        "Acct Type": row.accountType || "",
         "Order ID": row.orderId || "",
-        "Amazon Document": row.documentId || "",
+        "Amz Document": row.documentId || "",
         "Fin Event Group": row.finEventGroup || "",
         "Settlement": row.settlement || "",
-        "Amazon Amount": row.amazonAmount !== null && row.amazonAmount !== undefined ? Number(row.amazonAmount) : null,
-        "SAP Amount": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
+        "Amz Amt": row.amazonAmount !== null && row.amazonAmount !== undefined ? Number(row.amazonAmount) : null,
+        "SAP Amt": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
         "Currency": row.currency || "USD",
         "SAP SD Document": row.s4Document || "",
         "SAP Document Date": row.s4DocumentDate || "",
@@ -1569,16 +1570,16 @@ sap.ui.define([
         ...exItems.map((e) => ({
           reportSection: "Exceptions",
           categoryGroup: e.Category,
-          metricOrDesc: `Order ${e["Order ID"] || e["Amazon Document"] || ""}`,
+          metricOrDesc: `Order ${e["Order ID"] || e["Amz Document"] || e["Amazon Document"] || ""}`,
           count: 1,
-          kpiAmount: e["Amazon Amount"],
-          amazonAmount: e["Amazon Amount"],
-          s4Amount: e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"],
-          difference: (e["Amazon Amount"] !== null && (e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"]) !== null) ? Number((e["Amazon Amount"] - (e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"])).toFixed(2)) : null,
+          kpiAmount: e["Amz Amt"] !== undefined ? e["Amz Amt"] : e["Amazon Amount"],
+          amazonAmount: e["Amz Amt"] !== undefined ? e["Amz Amt"] : e["Amazon Amount"],
+          s4Amount: e["SAP Amt"] !== undefined ? e["SAP Amt"] : (e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"]),
+          difference: ((e["Amz Amt"] !== undefined ? e["Amz Amt"] : e["Amazon Amount"]) !== null && (e["SAP Amt"] !== undefined ? e["SAP Amt"] : (e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"])) !== null) ? Number(((e["Amz Amt"] !== undefined ? e["Amz Amt"] : e["Amazon Amount"]) - (e["SAP Amt"] !== undefined ? e["SAP Amt"] : (e["SAP Amount"] !== undefined ? e["SAP Amount"] : e["S/4 Amount"]))).toFixed(2)) : null,
           currency: e.Currency,
-          accountType: e["Account Type"] || e.accountType || "",
+          accountType: e["Acct Type"] || e["Account Type"] || e.accountType || "",
           orderId: e["Order ID"],
-          documentId: e["Amazon Document"],
+          documentId: e["Amz Document"] || e["Amazon Document"],
           finEventGroup: e.FinEVENTGroup || e["FinEVENTGroup"] || "",
           settlement: e.Settlement || e["Settlement"] || "",
           s4Document: e["SAP SD Document"] !== undefined ? e["SAP SD Document"] : e["S/4 Document"],
@@ -1832,14 +1833,14 @@ sap.ui.define([
         {
           section: "Sales Order",
           group: "S/4 Exception",
-          metric: "8. Sales Order Amount Mismatch",
+          metric: "8. Sales Order Amt Mismatch",
           count: soMismatch.count,
           amount: soMismatch.difference !== 0 ? Math.abs(soMismatch.difference) : soMismatch.totalAmount,
           amazonAmount: soMismatch.amazonAmount,
           sapAmount: soMismatch.s4Amount,
           difference: soMismatch.difference,
           currency: soMismatch.currency || "USD",
-          criteria: `Shipment found in S/4 but Amazon totalAmount != S/4 TotalNetAmount (Amazon Amount: ${this._amountFormat.format(soMismatch.amazonAmount)} ${soMismatch.currency} | SAP Amount: ${this._amountFormat.format(soMismatch.s4Amount)} ${soMismatch.currency} | Difference: ${soMismatch.difference >= 0 ? "+" : ""}${this._amountFormat.format(soMismatch.difference)} ${soMismatch.currency})`
+          criteria: `Shipment found in S/4 but Amazon totalAmount != S/4 TotalNetAmount (Amz Amt: ${this._amountFormat.format(soMismatch.amazonAmount)} ${soMismatch.currency} | SAP Amt: ${this._amountFormat.format(soMismatch.s4Amount)} ${soMismatch.currency} | Difference: ${soMismatch.difference >= 0 ? "+" : ""}${this._amountFormat.format(soMismatch.difference)} ${soMismatch.currency})`
         },
         {
           section: "Sales Order",
@@ -1944,14 +1945,14 @@ sap.ui.define([
         {
           section: "Credit Memo Request",
           group: "S/4 Exception",
-          metric: "8. Credit Memo Amount Mismatch",
+          metric: "8. Credit Memo Amt Mismatch",
           count: cmMismatch.count,
           amount: cmMismatch.difference !== 0 ? Math.abs(cmMismatch.difference) : cmMismatch.totalAmount,
           amazonAmount: cmMismatch.amazonAmount,
           sapAmount: cmMismatch.s4Amount,
           difference: cmMismatch.difference,
           currency: cmMismatch.currency || "USD",
-          criteria: `Refund found in S/4 but Amazon totalAmount != S/4 TotalNetAmount (Amazon Amount: ${this._amountFormat.format(cmMismatch.amazonAmount)} ${cmMismatch.currency} | SAP Amount: ${this._amountFormat.format(cmMismatch.s4Amount)} ${cmMismatch.currency} | Difference: ${cmMismatch.difference >= 0 ? "+" : ""}${this._amountFormat.format(cmMismatch.difference)} ${cmMismatch.currency})`
+          criteria: `Refund found in S/4 but Amazon totalAmount != S/4 TotalNetAmount (Amz Amt: ${this._amountFormat.format(cmMismatch.amazonAmount)} ${cmMismatch.currency} | SAP Amt: ${this._amountFormat.format(cmMismatch.s4Amount)} ${cmMismatch.currency} | Difference: ${cmMismatch.difference >= 0 ? "+" : ""}${this._amountFormat.format(cmMismatch.difference)} ${cmMismatch.currency})`
         },
         {
           section: "Credit Memo Request",
@@ -2014,14 +2015,14 @@ sap.ui.define([
         { label: "Category / Group", property: "categoryGroup", type: EdmType.String, width: 22 },
         { label: "Metric / Description", property: "metricOrDesc", type: EdmType.String, width: 32 },
         { label: "Count", property: "count", type: EdmType.Number, scale: 0, width: 10 },
-        { label: "Amount", property: "kpiAmount", type: EdmType.Number, scale: 2, width: 14 },
-        { label: "Amazon Amount", property: "amazonAmount", type: EdmType.Number, scale: 2, width: 14 },
-        { label: "SAP Amount", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
+        { label: "Amt", property: "kpiAmount", type: EdmType.Number, scale: 2, width: 14 },
+        { label: "Amz Amt", property: "amazonAmount", type: EdmType.Number, scale: 2, width: 14 },
+        { label: "SAP Amt", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
         { label: "Difference", property: "difference", type: EdmType.Number, scale: 2, width: 14 },
         { label: "Currency", property: "currency", type: EdmType.String, width: 10 },
         { label: "Order ID", property: "orderId", type: EdmType.String, width: 22 },
-        { label: "Account Type", property: "accountType", type: EdmType.String, width: 16 },
-        { label: "Amazon Document", property: "documentId", type: EdmType.String, width: 22 },
+        { label: "Acct Type", property: "accountType", type: EdmType.String, width: 16 },
+        { label: "Amz Document", property: "documentId", type: EdmType.String, width: 22 },
         { label: "Fin Event Group", property: "finEventGroup", type: EdmType.String, width: 20 },
         { label: "Settlement", property: "settlement", type: EdmType.String, width: 18 },
         { label: "SAP SD Document", property: "s4Document", type: EdmType.String, width: 16 },
@@ -2038,9 +2039,9 @@ sap.ui.define([
         { label: "Group", property: "group", type: EdmType.String, width: 14 },
         { label: "Metric", property: "metric", type: EdmType.String, width: 32 },
         { label: "Count", property: "count", type: EdmType.Number, scale: 0, width: 12 },
-        { label: "Amount", property: "amount", type: EdmType.Number, scale: 2, width: 16 },
-        { label: "Amazon Amount", property: "amazonAmount", type: EdmType.Number, scale: 2, width: 16 },
-        { label: "SAP Amount", property: "sapAmount", type: EdmType.Number, scale: 2, width: 16 },
+        { label: "Amt", property: "amount", type: EdmType.Number, scale: 2, width: 16 },
+        { label: "Amz Amt", property: "amazonAmount", type: EdmType.Number, scale: 2, width: 16 },
+        { label: "SAP Amt", property: "sapAmount", type: EdmType.Number, scale: 2, width: 16 },
         { label: "Difference", property: "difference", type: EdmType.Number, scale: 2, width: 16 },
         { label: "Currency", property: "currency", type: EdmType.String, width: 10 },
         { label: "Selection Criteria / Rule", property: "criteria", type: EdmType.String, width: 42 }
@@ -2052,13 +2053,13 @@ sap.ui.define([
         { label: "Category", property: "categoryLabel", type: EdmType.String, width: 20 },
         { label: "Category code", property: "category", type: EdmType.String, width: 18 },
         { label: "Type", property: "transactionType", type: EdmType.String, width: 12 },
-        { label: "Account Type", property: "accountType", type: EdmType.String, width: 16 },
+        { label: "Acct Type", property: "accountType", type: EdmType.String, width: 16 },
         { label: "Order ID", property: "orderId", type: EdmType.String, width: 22 },
-        { label: "Amazon document", property: "documentId", type: EdmType.String, width: 22 },
+        { label: "Amz document", property: "documentId", type: EdmType.String, width: 22 },
         { label: "Fin Event Group", property: "finEventGroup", type: EdmType.String, width: 20 },
         { label: "Settlement", property: "settlement", type: EdmType.String, width: 18 },
-        { label: "Amazon amount", property: "amazonAmount", type: EdmType.Number, scale: 2, width: 14 },
-        { label: "SAP amount", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
+        { label: "Amz amt", property: "amazonAmount", type: EdmType.Number, scale: 2, width: 14 },
+        { label: "SAP amt", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
         { label: "Currency", property: "currency", type: EdmType.String, width: 10 },
         { label: "SAP SD document", property: "s4Document", type: EdmType.String, width: 16 },
         { label: "SAP Document Date", property: "s4DocumentDate", type: EdmType.String, width: 18 },
@@ -2074,7 +2075,7 @@ sap.ui.define([
     },
 
     onNavSalesOrderAmountMismatch() {
-      this._navigateToExceptionCategory("AMOUNT_MISMATCH", "Sales Order Amount Mismatch");
+      this._navigateToExceptionCategory("AMOUNT_MISMATCH", "Sales Order Amt Mismatch");
     },
 
     onNavMissingSalesOrders() {
@@ -2086,7 +2087,7 @@ sap.ui.define([
     },
 
     onNavCreditMemoAmountMismatch() {
-      this._navigateToExceptionCategory("AMOUNT_MISMATCH", "Credit Memo Amount Mismatch");
+      this._navigateToExceptionCategory("AMOUNT_MISMATCH", "Credit Memo Amt Mismatch");
     },
 
     onNavMissingCreditMemos() {
@@ -2099,7 +2100,7 @@ sap.ui.define([
     },
 
     onFilterAmountMismatch() {
-      this._navigateToExceptionCategory("AMOUNT_MISMATCH", "Amount Mismatch");
+      this._navigateToExceptionCategory("AMOUNT_MISMATCH", "Amt Mismatch");
     },
 
     onFilterMissingOrder() {

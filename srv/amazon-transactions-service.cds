@@ -422,4 +422,119 @@ service AmazonTransactionsService @(
     orderId : String
   ) returns ShippingAddress;
 
+  type FinancialEventGroupCurrency {
+    CurrencyCode   : String;
+    CurrencyAmount : Decimal(15, 2);
+  }
+
+  @open
+  type FinancialEventGroup {
+    FinancialEventGroupId    : String;
+    ProcessingStatus         : String;
+    FundTransferStatus       : String;
+    OriginalTotal            : FinancialEventGroupCurrency;
+    ConvertedTotal           : FinancialEventGroupCurrency;
+    FundTransferDate         : String;
+    TraceId                  : String;
+    AccountTail              : String;
+    BeginningBalance         : FinancialEventGroupCurrency;
+    FinancialEventGroupStart : String;
+    FinancialEventGroupEnd   : String;
+  }
+
+  @open
+  type ListFinancialEventGroupsPayload {
+    NextToken               : String;
+    FinancialEventGroupList : many FinancialEventGroup;
+  }
+
+  @open
+  type SpApiError {
+    code    : String;
+    message : String;
+    details : String;
+  }
+
+  @open
+  type ListFinancialEventGroupsResponse {
+    payload : ListFinancialEventGroupsPayload;
+    errors  : many SpApiError;
+  }
+
+  /**
+   * Amazon SP-API Finances v0 — listFinancialEventGroups.
+   * Standard request:
+   *   MaxResultsPerPage (integer 1..100, default 10)
+   *   FinancialEventGroupStartedBefore (ISO 8601 date-time)
+   *   FinancialEventGroupStartedAfter (ISO 8601 date-time)
+   *   NextToken (string)
+   * Standard response: ListFinancialEventGroupsResponse
+   * Reference: https://developer-docs.amazon/sp-api/reference/listfinancialeventgroups
+   */
+  function listFinancialEventGroups(
+    MaxResultsPerPage                : Integer,
+    FinancialEventGroupStartedBefore : String,
+    FinancialEventGroupStartedAfter  : String,
+    NextToken                        : String
+  ) returns ListFinancialEventGroupsResponse;
+
+  @open
+  type StandardTransaction {
+    sellingPartnerMetadata : SellingPartnerMetadata;
+    relatedIdentifiers     : many RelatedIdentifier;
+    transactionType        : String;
+    transactionId          : String;
+    transactionStatus      : String;
+    description            : String;
+    postedDate             : Timestamp;
+    totalAmount            : CurrencyAmount;
+    marketplaceDetails     : MarketplaceDetails;
+    items                  : many TransactionItem;
+    contexts               : many TransactionContext;
+    breakdowns             : many Breakdown;
+  }
+
+  @open
+  type TransactionsPayload {
+    nextToken    : String;
+    transactions : many StandardTransaction;
+  }
+
+  @open
+  type ListTransactionsResponse {
+    payload : TransactionsPayload;
+    errors  : many SpApiError;
+  }
+
+  /**
+   * Standard Amazon SP-API Finances v2024-06-19 — listTransactions.
+   * Direct pass-through of Amazon SP-API transactions without enrichment.
+   * Standard query parameters:
+   *   postedAfter, postedBefore, marketplaceId, transactionStatus,
+   *   relatedIdentifierName, relatedIdentifierValue, nextToken
+   * Standard response: ListTransactionsResponse ({ payload: { transactions, nextToken } })
+   * Reference: https://developer-docs.amazon.com/sp-api/docs/finances-api-v2024-06-19-reference
+   */
+  function listTransactions(
+    postedAfter            : String,
+    postedBefore           : String,
+    marketplaceId          : String,
+    transactionStatus      : String,
+    relatedIdentifierName  : String,
+    relatedIdentifierValue : String,
+    nextToken              : String
+  ) returns ListTransactionsResponse;
+
+  function listTransaction(
+    postedAfter            : String,
+    postedBefore           : String,
+    marketplaceId          : String,
+    transactionStatus      : String,
+    relatedIdentifierName  : String,
+    relatedIdentifierValue : String,
+    nextToken              : String
+  ) returns ListTransactionsResponse;
+
 }
+
+

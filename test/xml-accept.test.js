@@ -6,7 +6,8 @@ import { jsonToXml, sanitizeTag } from '../srv/lib/http/json-to-xml.js';
 import {
   wantsXml,
   isLargeEnrichmentPath,
-  shouldSkipXmlConversion
+  shouldSkipXmlConversion,
+  pickRootTag
 } from '../srv/lib/http/xml-accept-middleware.js';
 
 describe('jsonToXml', () => {
@@ -107,6 +108,37 @@ describe('shouldSkipXmlConversion', () => {
 
   it('does not skip non-enrich paths', () => {
     assert.equal(shouldSkipXmlConversion({ path: '/health' }), false);
+  });
+});
+
+describe('pickRootTag', () => {
+  it('returns ListFinancialEventGroupsResponse for listFinancialEventGroups path', () => {
+    assert.equal(
+      pickRootTag({ path: '/odata/v4/amazon-transactions/listFinancialEventGroups' }),
+      'ListFinancialEventGroupsResponse'
+    );
+  });
+
+  it('returns ListTransactionsResponse for standard listTransactions and listTransaction paths', () => {
+    assert.equal(
+      pickRootTag({ path: '/odata/v4/amazon-transactions/listTransactions' }),
+      'ListTransactionsResponse'
+    );
+    assert.equal(
+      pickRootTag({ path: '/odata/v4/amazon-transactions/listTransaction' }),
+      'ListTransactionsResponse'
+    );
+  });
+
+  it('returns ListTransactionsResult for listTransactions paths', () => {
+    assert.equal(
+      pickRootTag({ path: '/odata/v4/amazon-transactions/listTransactionsWithShippingAddress' }),
+      'ListTransactionsResult'
+    );
+  });
+
+  it('returns response as fallback', () => {
+    assert.equal(pickRootTag({ path: '/other' }), 'response');
   });
 });
 

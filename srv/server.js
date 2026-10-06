@@ -53,9 +53,19 @@ cds.on('bootstrap', (app) => {
     res.redirect('/logout.html');
   });
 
-  // Serve static files from dashboard webapp so /logout.html can be reached at root
+  // Serve static files from dashboard webapp so /logout.html and favicon can be reached at root
   const webappDir = resolve(process.cwd(), 'app/dashboard/webapp');
   if (existsSync(webappDir)) {
+    // Override CAP default /favicon.ico with Nordic Naturals favicon
+    app.get(['/favicon.ico', '/favicon.png'], (req, res) => {
+      const filename = req.path.endsWith('.png') ? 'favicon.png' : 'favicon.ico';
+      const filePath = resolve(webappDir, filename);
+      if (existsSync(filePath)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.sendFile(filePath);
+      }
+      res.status(404).end();
+    });
     app.use(express.static(webappDir));
   }
 

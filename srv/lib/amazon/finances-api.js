@@ -15,21 +15,28 @@ const LOG = cds.log('amazon-finances');
  */
 const DEFAULT_MAX_PAGES = 500;
 const DEFAULT_FINANCES_TRANSACTIONS_PATH = '/finances/2024-06-19/transactions';
+const DEFAULT_FINANCIAL_EVENT_GROUPS_PATH = '/finances/v0/financialEventGroups';
 
 export class FinancesApi {
   #client;
   #maxPages;
   #transactionsPath;
+  #financialEventGroupsPath;
 
   /**
    * @param {import('./sp-api-client.js').SpApiClient} client
-   * @param {{ maxPages?: number, financesTransactionsPath?: string }} [options]
+   * @param {{
+   *   maxPages?: number,
+   *   financesTransactionsPath?: string,
+   *   financialEventGroupsPath?: string
+   * }} [options]
    */
   constructor(
     client,
     {
       maxPages = DEFAULT_MAX_PAGES,
-      financesTransactionsPath = DEFAULT_FINANCES_TRANSACTIONS_PATH
+      financesTransactionsPath = DEFAULT_FINANCES_TRANSACTIONS_PATH,
+      financialEventGroupsPath = DEFAULT_FINANCIAL_EVENT_GROUPS_PATH
     } = {}
   ) {
     this.#client = client;
@@ -38,6 +45,54 @@ export class FinancesApi {
       financesTransactionsPath,
       DEFAULT_FINANCES_TRANSACTIONS_PATH
     );
+    this.#financialEventGroupsPath = normalizeApiPath(
+      financialEventGroupsPath,
+      DEFAULT_FINANCIAL_EVENT_GROUPS_PATH
+    );
+  }
+
+  /**
+   * Finances API v0 — listFinancialEventGroups.
+   * Standard SP-API request query parameters and response structure.
+   * @param {object} params
+   * @returns {Promise<{
+   *   payload: { NextToken: string|null, FinancialEventGroupList: object[] },
+   *   errors?: object[]
+   * }>}
+   */
+  async listFinancialEventGroups(params = {}) {
+    const query = {};
+    const maxResults = params.MaxResultsPerPage ?? params.maxResultsPerPage;
+    if (maxResults !== undefined && maxResults !== null && maxResults !== '') {
+      query.MaxResultsPerPage = Number(maxResults);
+    }
+    const startedBefore =
+      params.FinancialEventGroupStartedBefore ?? params.financialEventGroupStartedBefore;
+    if (startedBefore) {
+      query.FinancialEventGroupStartedBefore = startedBefore;
+    }
+    const startedAfter =
+      params.FinancialEventGroupStartedAfter ?? params.financialEventGroupStartedAfter;
+    if (startedAfter) {
+      query.FinancialEventGroupStartedAfter = startedAfter;
+    }
+    const nextToken = params.NextToken ?? params.nextToken;
+    if (nextToken) {
+      query.NextToken = nextToken;
+    }
+
+    const response = await this.#client.get(this.#financialEventGroupsPath, { query });
+
+    const payload = response?.payload ?? response ?? {};
+    return {
+      payload: {
+        NextToken: payload.NextToken || null,
+        FinancialEventGroupList: Array.isArray(payload.FinancialEventGroupList)
+          ? payload.FinancialEventGroupList
+          : []
+      },
+      ...(response?.errors ? { errors: response.errors } : {})
+    };
   }
 
   /**
@@ -59,9 +114,16 @@ export class FinancesApi {
     });
 
     const payload = response?.payload ?? response ?? {};
+    const txList = Array.isArray(payload.transactions) ? payload.transactions : [];
+    const token = payload.nextToken || null;
     return {
-      transactions: Array.isArray(payload.transactions) ? payload.transactions : [],
-      nextToken: payload.nextToken || null
+      payload: {
+        transactions: txList,
+        nextToken: token
+      },
+      transactions: txList,
+      nextToken: token,
+      ...(response?.errors ? { errors: response.errors } : {})
     };
   }
 

@@ -89,6 +89,10 @@ export async function loadConfigFromDestination(
         'SP_API_FINANCES_TRANSACTIONS_PATH',
         '/finances/2024-06-19/transactions'
       ),
+      financialEventGroupsPath: cfg(
+        'SP_API_FINANCIAL_EVENT_GROUPS_PATH',
+        '/finances/v0/financialEventGroups'
+      ),
       // Proactive getOrder cool-down: pause after N calls, wait ordersRetryWaitMs.
       // Real exhausted 429 resets the N-counter (see OrdersApi).
       maxOrdersCallsBeforeWait: Number(

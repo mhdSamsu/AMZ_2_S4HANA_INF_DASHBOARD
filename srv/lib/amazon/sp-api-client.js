@@ -44,11 +44,12 @@ export class SpApiClient {
    *   query?: object,
    *   maxRetries?: number,
    *   retryWaitMs?: number,
-   *   retryLogContext?: object|(() => object)
+   *   retryLogContext?: object|(() => object),
+   *   onRetry?: (info: { attempt: number, status: number, waitMs: number }) => void
    * }} [options]
    */
-  async get(path, { query, maxRetries, retryWaitMs, retryLogContext } = {}) {
-    return this.#request('GET', path, { query, maxRetries, retryWaitMs, retryLogContext });
+  async get(path, { query, maxRetries, retryWaitMs, retryLogContext, onRetry } = {}) {
+    return this.#request('GET', path, { query, maxRetries, retryWaitMs, retryLogContext, onRetry });
   }
 
   /**
@@ -58,14 +59,15 @@ export class SpApiClient {
    *   query?: object,
    *   maxRetries?: number,
    *   retryWaitMs?: number,
-   *   retryLogContext?: object|(() => object)
+   *   retryLogContext?: object|(() => object),
+   *   onRetry?: (info: { attempt: number, status: number, waitMs: number }) => void
    * }} [options]
    */
-  async post(path, body, { query, maxRetries, retryWaitMs, retryLogContext } = {}) {
-    return this.#request('POST', path, { query, body, maxRetries, retryWaitMs, retryLogContext });
+  async post(path, body, { query, maxRetries, retryWaitMs, retryLogContext, onRetry } = {}) {
+    return this.#request('POST', path, { query, body, maxRetries, retryWaitMs, retryLogContext, onRetry });
   }
 
-  async #request(method, path, { query, body, maxRetries, retryWaitMs, retryLogContext } = {}) {
+  async #request(method, path, { query, body, maxRetries, retryWaitMs, retryLogContext, onRetry } = {}) {
     const url = new URL(`${this.#endpoint}${path}`);
     if (query) {
       for (const [key, value] of Object.entries(query)) {
@@ -155,6 +157,14 @@ export class SpApiClient {
           });
         }
 
+        if (typeof onRetry === 'function') {
+          try {
+            onRetry({ attempt, status: response.status, waitMs });
+          } catch {
+            // Callback failure should not break retry flow
+          }
+        }
+
         await sleep(waitMs);
       } catch (error) {
         if (
@@ -171,7 +181,15 @@ export class SpApiClient {
             cause: error
           });
         }
-        await sleep(backoffMs(attempt, 0, null, retryWaitMs));
+        const networkWaitMs = backoffMs(attempt, 0, null, retryWaitMs);
+        if (typeof onRetry === 'function') {
+          try {
+            onRetry({ attempt, status: 0, waitMs: networkWaitMs });
+          } catch {
+            // Callback failure should not break retry flow
+          }
+        }
+        await sleep(networkWaitMs);
       } finally {
         clearTimeout(timer);
       }
