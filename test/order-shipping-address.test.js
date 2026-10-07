@@ -194,4 +194,75 @@ describe('handleGetOrderShippingAddress', () => {
     assert.equal(res.stateOrRegion, 'OR');
     assert.equal(res.countryCode, 'US');
   });
+
+  it('returns lastUpdateDate and lastUpdateDatePst when SP-API returns order with lastUpdateDate', async () => {
+    const mockServices = {
+      config: { spApi: { ordersPath: '/orders/2026-01-01/orders' } },
+      spApiClient: {
+        async get() {
+          return {
+            order: {
+              lastUpdateDate: '2026-10-04T23:59:48Z',
+              recipient: {
+                deliveryAddress: {
+                  city: 'mayaguez',
+                  stateOrRegion: 'PR',
+                  countryCode: 'US'
+                }
+              }
+            }
+          };
+        }
+      },
+      ordersApi: null
+    };
+
+    const res = await handleGetOrderShippingAddress(
+      { data: { orderId: '112-3644986-1365002' } },
+      mockServices
+    );
+
+    assert.equal(res.orderId, '112-3644986-1365002');
+    assert.equal(res.shippingAddressStatus, 'RESOLVED');
+    assert.equal(res.city, 'mayaguez');
+    assert.equal(res.lastUpdateDate, '2026-10-04T23:59:48Z');
+    assert.ok(res.lastUpdateDatePst);
+    assert.match(res.lastUpdateDatePst, /PST/);
+  });
+
+  it('returns lastUpdateDate and lastUpdateDatePst when SP-API returns lastUpdatedTime (v2026-01-01 format)', async () => {
+    const mockServices = {
+      config: { spApi: { ordersPath: '/orders/2026-01-01/orders' } },
+      spApiClient: {
+        async get() {
+          return {
+            order: {
+              orderId: '112-3844986-1365002',
+              lastUpdatedTime: '2026-10-05T06:59:39.139Z',
+              recipient: {
+                deliveryAddress: {
+                  city: 'mayaguez',
+                  stateOrRegion: 'PR',
+                  countryCode: 'US'
+                }
+              }
+            }
+          };
+        }
+      },
+      ordersApi: null
+    };
+
+    const res = await handleGetOrderShippingAddress(
+      { data: { orderId: '112-3844986-1365002' } },
+      mockServices
+    );
+
+    assert.equal(res.orderId, '112-3844986-1365002');
+    assert.equal(res.shippingAddressStatus, 'RESOLVED');
+    assert.equal(res.city, 'mayaguez');
+    assert.equal(res.lastUpdateDate, '2026-10-05T06:59:39.139Z');
+    assert.equal(res.lastUpdateDatePst, '2026-10-04 23:59:39 PST');
+  });
 });
+

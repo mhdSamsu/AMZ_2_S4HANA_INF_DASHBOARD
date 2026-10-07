@@ -46,6 +46,8 @@ service AmazonTransactionsService @(
     countryCode             : String;
     phone                   : String;
     addressType             : String;
+    lastUpdateDate          : String;
+    lastUpdateDatePst       : String;
   }
 
   type CurrencyAmount {

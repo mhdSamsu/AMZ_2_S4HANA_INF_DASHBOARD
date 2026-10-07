@@ -26,6 +26,15 @@
               <Text text="{addr>/orderId}" class="amzExceptionMono" />
             </HBox>
 
+            <HBox
+              justifyContent="SpaceBetween"
+              alignItems="Center"
+              class="sapUiTinyMarginTop"
+              visible="{= !${addr>/loading} &amp;&amp; !${addr>/error} }">
+              <Label text="Last Updated (PST):" design="Bold" tooltip="Order API Last Updated Time (PST)" class="sapUiTinyMarginEnd" />
+              <Text text="{= ${addr>/lastUpdateDatePst} || ${addr>/address/lastUpdateDatePst} || ${addr>/address/lastUpdateDate} || '—' }" class="amzExceptionMono" tooltip="Order API Last Updated Time (PST)" />
+            </HBox>
+
             <MessageStrip
               text="{addr>/error}"
               type="Error"

@@ -146,6 +146,7 @@ export class AddressResolver {
         addresses.set(orderId, {
           status: 'RESOLVED',
           address,
+          lastUpdateDate: address?.lastUpdateDate ?? null,
           message: null
         });
       }
@@ -187,6 +188,7 @@ export class AddressResolver {
         addresses.set(orderId, {
           status: hasAnyValue(address) ? 'RESOLVED' : 'UNAVAILABLE',
           address: hasAnyValue(address) ? address : null,
+          lastUpdateDate: address?.lastUpdateDate ?? null,
           message: null
         });
       }
