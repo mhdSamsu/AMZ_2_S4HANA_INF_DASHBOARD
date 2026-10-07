@@ -325,6 +325,7 @@ async function handleGetOrderShippingAddress(req, servicesOverride = null) {
     let rawAddress = null;
     let orderStatus = 'UNAVAILABLE';
     let orderMessage = 'Shipping address unavailable for this order';
+    let lastUpdateDate = null;
 
     const hasAddressContent = (addr) => {
       if (!addr || typeof addr !== 'object') return false;
@@ -348,6 +349,16 @@ async function handleGetOrderShippingAddress(req, servicesOverride = null) {
         orderStatus = 'RESOLVED';
         orderMessage = '';
       }
+      lastUpdateDate =
+        order?.lastUpdatedTime ||
+        order?.LastUpdatedTime ||
+        order?.lastUpdateDate ||
+        order?.LastUpdateDate ||
+        order?.lastUpdatedDate ||
+        order?.LastUpdatedDate ||
+        order?.lastUpdate ||
+        order?.LastUpdate ||
+        null;
     } catch (apiErr) {
       if (apiErr?.statusCode === 404) {
         orderStatus = 'UNAVAILABLE';
@@ -376,16 +387,27 @@ async function handleGetOrderShippingAddress(req, servicesOverride = null) {
             orderMessage = info.message;
           }
         }
+        if (info?.lastUpdatedTime || info?.LastUpdatedTime || info?.lastUpdateDate || info?.LastUpdateDate) {
+          lastUpdateDate =
+            info.lastUpdatedTime ||
+            info.LastUpdatedTime ||
+            info.lastUpdateDate ||
+            info.LastUpdateDate;
+        }
       } catch (fallbackErr) {
         // quiet fallback
       }
     }
 
+    const formattedLastUpdatePst = formatToPstString(lastUpdateDate);
+
     if (!rawAddress || !hasAddressContent(rawAddress)) {
       return {
         orderId,
         shippingAddressStatus: orderStatus === 'RESOLVED' ? 'UNAVAILABLE' : (orderStatus || 'UNAVAILABLE'),
-        shippingAddressMessage: orderMessage || 'Shipping address unavailable for this order'
+        shippingAddressMessage: orderMessage || 'Shipping address unavailable for this order',
+        lastUpdateDate: lastUpdateDate ? String(lastUpdateDate).trim() : null,
+        lastUpdateDatePst: formattedLastUpdatePst || null
       };
     }
 
@@ -404,15 +426,45 @@ async function handleGetOrderShippingAddress(req, servicesOverride = null) {
       postalCode: String(rawAddress.postalCode ?? rawAddress.PostalCode ?? '').trim(),
       countryCode: String(rawAddress.countryCode ?? rawAddress.CountryCode ?? '').trim(),
       phone: String(rawAddress.phone ?? rawAddress.Phone ?? '').trim(),
-      addressType: String(rawAddress.addressType ?? rawAddress.AddressType ?? '').trim()
+      addressType: String(rawAddress.addressType ?? rawAddress.AddressType ?? '').trim(),
+      lastUpdateDate: lastUpdateDate ? String(lastUpdateDate).trim() : null,
+      lastUpdateDatePst: formattedLastUpdatePst || null
     };
   } catch (err) {
     LOG.error('getOrderShippingAddress failed', { orderId, error: err.message });
     return {
       orderId,
       shippingAddressStatus: 'ERROR',
-      shippingAddressMessage: err.message || 'Failed to fetch shipping address'
+      shippingAddressMessage: err.message || 'Failed to fetch shipping address',
+      lastUpdateDate: null,
+      lastUpdateDatePst: null
     };
+  }
+}
+
+function formatToPstString(value) {
+  if (!value) return '';
+  try {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Los_Angeles',
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      })
+        .formatToParts(date)
+        .filter((p) => p.type !== 'literal')
+        .map((p) => [p.type, p.value])
+    );
+    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} PST`;
+  } catch {
+    return String(value);
   }
 }
 

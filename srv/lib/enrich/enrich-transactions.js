@@ -281,6 +281,12 @@ export function enrichTransactions(
   return transactions.map((tx) => {
     const orderId = extractAmazonOrderId(tx);
     const enrichment = orderId ? addressByOrderId.get(orderId) : null;
+    const rawLastUpdate =
+      enrichment?.lastUpdatedTime ||
+      enrichment?.lastUpdateDate ||
+      enrichment?.address?.lastUpdatedTime ||
+      enrichment?.address?.lastUpdateDate ||
+      null;
     const shippingAddress = {
       orderId,
       shippingAddressStatus: orderId
@@ -291,7 +297,9 @@ export function enrichTransactions(
         : 'Transaction has no ORDER_ID related identifier.',
       city: enrichment?.address?.city ?? null,
       stateOrRegion: enrichment?.address?.stateOrRegion ?? null,
-      countryCode: enrichment?.address?.countryCode ?? null
+      countryCode: enrichment?.address?.countryCode ?? null,
+      lastUpdateDate: rawLastUpdate,
+      lastUpdateDatePst: rawLastUpdate ? formatPostedDate(rawLastUpdate, timeZone) : null
     };
     const postedDate = formatPostedDate(tx.postedDate, timeZone);
 

@@ -125,11 +125,22 @@ export class OrdersApi {
         callsSinceWait = retriedOn429 ? 0 : callsSinceWait + 1;
         const order = response?.order || response?.payload?.order || null;
         const address = normalizeDeliveryAddress(order?.recipient?.deliveryAddress);
+        const lastUpdateDate =
+          order?.lastUpdatedTime ||
+          order?.LastUpdatedTime ||
+          order?.lastUpdateDate ||
+          order?.LastUpdateDate ||
+          order?.lastUpdatedDate ||
+          order?.LastUpdatedDate ||
+          order?.lastUpdate ||
+          order?.LastUpdate ||
+          null;
 
         stats.ordersSuccesses += 1;
         addresses.set(orderId, {
           status: address ? 'RESOLVED' : 'UNAVAILABLE',
           address,
+          lastUpdateDate,
           message: null
         });
       } catch (error) {

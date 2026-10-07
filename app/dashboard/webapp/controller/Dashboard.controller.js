@@ -2301,27 +2301,57 @@ sap.ui.define([
         orderId: orderId,
         loading: true,
         error: "",
-        address: null
+        address: null,
+        lastUpdateDatePst: ""
       });
 
       oPopover.openBy(oLink);
 
-      // Check row object or in-memory cache
-      if (oRow.shippingAddress && (oRow.shippingAddress.addressLine1 || oRow.shippingAddress.city || oRow.shippingAddress.shippingAddressStatus)) {
-        this._shippingAddressCache.set(orderId, oRow.shippingAddress);
+      const rowAddr = oRow.shippingAddress;
+      const getRawDate = (obj) =>
+        obj?.lastUpdatedTime ||
+        obj?.LastUpdatedTime ||
+        obj?.lastUpdateDate ||
+        obj?.LastUpdateDate ||
+        obj?.lastUpdatedDate ||
+        obj?.LastUpdatedDate ||
+        null;
+
+      // Check row object or in-memory cache with full details
+      if (rowAddr && (rowAddr.addressLine1 || rowAddr.lastUpdateDatePst || getRawDate(rowAddr))) {
+        this._shippingAddressCache.set(orderId, rowAddr);
+        const pst = rowAddr.lastUpdateDatePst || this._formatPostedDatePst(getRawDate(rowAddr)) || (oRow.postedDatePst || this._formatPostedDatePst(oRow.postedDate));
+        rowAddr.lastUpdateDatePst = pst;
         oAddrModel.setProperty("/loading", false);
-        oAddrModel.setProperty("/address", oRow.shippingAddress);
+        oAddrModel.setProperty("/lastUpdateDatePst", pst);
+        oAddrModel.setProperty("/address", rowAddr);
         return;
       }
 
       if (this._shippingAddressCache.has(orderId)) {
         const cached = this._shippingAddressCache.get(orderId);
-        oAddrModel.setProperty("/loading", false);
-        oAddrModel.setProperty("/address", cached);
-        return;
+        if (cached && (cached.addressLine1 || cached.lastUpdateDatePst || getRawDate(cached))) {
+          const pst = cached.lastUpdateDatePst || this._formatPostedDatePst(getRawDate(cached)) || (oRow.postedDatePst || this._formatPostedDatePst(oRow.postedDate));
+          cached.lastUpdateDatePst = pst;
+          oAddrModel.setProperty("/loading", false);
+          oAddrModel.setProperty("/lastUpdateDatePst", pst);
+          oAddrModel.setProperty("/address", cached);
+          return;
+        }
       }
 
-      const headers = this._kpiHeaders ? this._kpiHeaders() : { Accept: "application/json" };
+      // Pre-show partial address from row while fetching full details from SP-API
+      if (rowAddr && (rowAddr.city || rowAddr.shippingAddressStatus)) {
+        oAddrModel.setProperty("/address", rowAddr);
+        if (oRow.postedDatePst || oRow.postedDate) {
+          oAddrModel.setProperty("/lastUpdateDatePst", oRow.postedDatePst || this._formatPostedDatePst(oRow.postedDate));
+        }
+      }
+
+      const headers = { Accept: "application/json" };
+      if (/^localhost$|^127\.0\.0\.1$/i.test(window.location.hostname)) {
+        headers.Authorization = "Basic " + btoa("alice:alice");
+      }
       const url = `/odata/v4/amazon-transactions/getOrderShippingAddress(orderId='${encodeURIComponent(orderId)}')`;
       fetch(url, { method: "GET", headers, credentials: "same-origin" })
         .then(async (res) => {
@@ -2333,9 +2363,13 @@ sap.ui.define([
           if (!address) {
             throw new Error("No shipping address returned for this order.");
           }
+          const rawDate = getRawDate(address);
+          const pst = address.lastUpdateDatePst || this._formatPostedDatePst(rawDate) || (oRow.postedDatePst || this._formatPostedDatePst(oRow.postedDate)) || "";
+          address.lastUpdateDatePst = pst;
           this._shippingAddressCache.set(orderId, address);
           oRow.shippingAddress = address;
           oAddrModel.setProperty("/loading", false);
+          oAddrModel.setProperty("/lastUpdateDatePst", pst);
           oAddrModel.setProperty("/address", address);
         })
         .catch((err) => {
