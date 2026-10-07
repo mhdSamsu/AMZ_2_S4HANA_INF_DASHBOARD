@@ -7,7 +7,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@sap/approuter": "^16"
+    "@sap/approuter": "^23.3.0"
   },
   "scripts": {
     "start": "node node_modules/@sap/approuter/approuter.js"
