@@ -15,8 +15,7 @@
     "dotenv": "^18.0.3"
   },
   "devDependencies": {
-    "@cap-js/sqlite": "^3",
-    "@sap/cds-dk": "^10"
+    "@cap-js/sqlite": "^3"
   },
   "overrides": {
     "axios": "^1.20.0"
