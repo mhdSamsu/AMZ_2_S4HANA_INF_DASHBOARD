@@ -17,7 +17,7 @@ modules:
     parameters:
       instances: 1
       buildpack: nodejs_buildpack
-      memory: 2048M
+      memory: 4096M
       disk-quota: 1024M
     build-parameters:
       builder: npm-ci
