@@ -835,6 +835,189 @@ html.sap-desktop .amzDashTabBar .sapMITBText,
   text-overflow: ellipsis;
 }
 
+/* ══════════════════════════════════════════════════════════════════
+   RUNTIME EDITABLE S/4HANA FILTER BAR
+   ══════════════════════════════════════════════════════════════════ */
+.amzRuntimeFilterBar {
+  flex: 0 0 auto;
+  margin: 0 0 3px !important;
+  padding: 2px 8px !important;
+  border-radius: var(--rcn-radius-sm);
+  background: var(--rcn-surface-alt) !important;
+  border: 1px solid var(--rcn-border-light);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.amzFilterBarRow {
+  width: 100% !important;
+  gap: 8px !important;
+  min-height: 26px;
+}
+
+.amzFilterControlsLeft {
+  gap: 8px !important;
+  align-items: center !important;
+}
+
+.amzFilterBadgeGroup {
+  gap: 4px !important;
+  align-items: center !important;
+  margin-right: 2px !important;
+}
+
+.amzFilterIcon {
+  color: var(--rcn-primary) !important;
+  font-size: 11px !important;
+}
+
+.amzFilterSectionLabel {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: var(--rcn-text) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.amzFilterFieldItem {
+  gap: 4px !important;
+  align-items: center !important;
+}
+
+.amzFilterItemLabel {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: var(--rcn-text-secondary) !important;
+  white-space: nowrap !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.amzFilterFieldInput.sapMInputBase {
+  height: 24px !important;
+  min-height: 24px !important;
+  max-height: 24px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+  vertical-align: middle !important;
+}
+
+.amzFilterFieldInput.sapMInputBase .sapMInputBaseContentWrapper {
+  height: 24px !important;
+  min-height: 24px !important;
+  max-height: 24px !important;
+  border-radius: 4px !important;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) inset !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  align-items: center !important;
+  position: relative !important;
+  overflow: hidden !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.amzFilterFieldInput .sapMInputBaseInner {
+  font-size: 11px !important;
+  font-family: inherit !important;
+  height: 22px !important;
+  line-height: 22px !important;
+  padding-left: 6px !important;
+  padding-right: 22px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-sizing: border-box !important;
+  color: #1e293b !important;
+}
+
+.amzFilterFieldInput .sapMInputBaseInner::placeholder {
+  color: #94a3b8 !important;
+  font-style: italic !important;
+  font-size: 10.5px !important;
+}
+
+.amzFilterFieldInput.sapMInputBase:hover .sapMInputBaseContentWrapper {
+  border-color: #94a3b8 !important;
+}
+
+.amzFilterFieldInput.sapMInputBase .sapMInputBaseContentWrapper:focus-within,
+.amzFilterFieldInput.sapMInputBase.sapMFocus .sapMInputBaseContentWrapper {
+  border-color: var(--rcn-primary) !important;
+  box-shadow: 0 0 0 2px rgba(10, 110, 209, 0.15) !important;
+}
+
+.amzFilterFieldInput .sapMInputBaseIconContainer {
+  position: absolute !important;
+  right: 0 !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  height: 100% !important;
+  width: 22px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  z-index: 5 !important;
+  pointer-events: auto !important;
+}
+
+.amzFilterFieldInput .sapMInputBaseClearButton {
+  position: absolute !important;
+  right: 3px !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  height: 16px !important;
+  width: 16px !important;
+  min-width: 16px !important;
+  line-height: 16px !important;
+  font-size: 10px !important;
+  color: #94a3b8 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  border: none !important;
+  z-index: 5 !important;
+  pointer-events: auto !important;
+}
+
+.amzFilterFieldInput .sapMInputBaseClearButton:hover {
+  color: #1e293b !important;
+  background: #f1f5f9 !important;
+}
+
+.amzFilterFieldInput .sapMInputBaseClearButton::before,
+.amzFilterFieldInput .sapMInputBaseClearButton .sapUiIcon {
+  font-size: 9.5px !important;
+  line-height: 1 !important;
+  height: 9.5px !important;
+  width: 9.5px !important;
+  display: inline-flex !important;
+}
+
+.amzFilterSummaryRight {
+  gap: 4px !important;
+  align-items: center !important;
+  max-width: 45% !important;
+  overflow: hidden !important;
+}
+
+.amzFilterHintIcon {
+  color: var(--rcn-primary) !important;
+  font-size: 10px !important;
+  flex: 0 0 auto !important;
+}
+
 
 /* ══════════════════════════════════════════════════════════════════
    KPI GRID — Tight Zero-Waste Spacing
@@ -1127,6 +1310,74 @@ html.sap-desktop .amzDashTabBar .sapMITBText,
   color: var(--rcn-primary-hover) !important;
 }
 
+/* Card inner breakdown list */
+.amzKpiBreakdownList {
+  margin-top: 5px !important;
+  padding-top: 4px !important;
+  border-top: 1px solid var(--rcn-border-light) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2.5px !important;
+  width: 100% !important;
+}
+
+.amzKpiBreakdownItem {
+  width: 100% !important;
+  font-size: 9.5px !important;
+  line-height: 1.2 !important;
+}
+
+.amzKpiBreakdownLabelBox {
+  gap: 4px !important;
+  align-items: center !important;
+}
+
+.amzKpiBreakdownIcon {
+  font-size: 9.5px !important;
+}
+
+.amzKpiBreakdownIconReleased {
+  color: var(--rcn-primary) !important;
+}
+
+.amzKpiBreakdownIconDeferred {
+  color: #0891b2 !important;
+}
+
+.amzKpiBreakdownIconDefRel {
+  color: #0d9488 !important;
+}
+
+.amzKpiBreakdownLabel {
+  font-size: 9px !important;
+  font-weight: 500 !important;
+  color: var(--rcn-text-muted) !important;
+}
+
+.amzKpiBreakdownValueBox {
+  gap: 4px !important;
+  align-items: center !important;
+}
+
+.amzKpiBreakdownAmount {
+  font-size: 9.5px !important;
+  font-weight: 700 !important;
+  color: var(--rcn-text) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.amzKpiBreakdownSep {
+  font-size: 8.5px !important;
+  color: var(--rcn-text-muted) !important;
+}
+
+.amzKpiBreakdownCount {
+  font-size: 9px !important;
+  font-weight: 600 !important;
+  color: var(--rcn-text-secondary) !important;
+  font-variant-numeric: tabular-nums;
+}
+
 
 /* ══════════════════════════════════════════════════════════════════
    MIX / COMPOSITION CARDS
@@ -1243,20 +1494,34 @@ html.sap-desktop .amzDashTabBar .sapMITBText,
    ══════════════════════════════════════════════════════════════════ */
 .amzExceptionSummary,
 .sapMHBox.amzExceptionSummary {
-  gap: 10px !important;
+  gap: 12px !important;
   flex: 0 0 auto !important;
   width: 100% !important;
   display: flex !important;
   flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
   margin-bottom: 6px !important;
   box-sizing: border-box !important;
+}
+
+.amzExceptionChipsGroup,
+.sapMHBox.amzExceptionChipsGroup {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+  flex: 1 1 auto !important;
+  max-width: 840px !important;
+  min-width: 0 !important;
 }
 
 .amzExceptionChip,
 .sapMVBox.amzExceptionChip {
   position: relative !important;
   flex: 1 1 0 !important;
-  min-width: 0 !important;
+  min-width: 80px !important;
+  max-width: 135px !important;
   width: auto !important;
   padding: 5px 8px !important;
   border-radius: 7px !important;
@@ -1271,6 +1536,160 @@ html.sap-desktop .amzDashTabBar .sapMITBText,
   min-height: 52px !important;
   max-height: 52px !important;
   transition: all 160ms cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+
+/* Right-aligned Live System Order ID Search Bar */
+.amzLiveOrderSearchGroup,
+.sapMHBox.amzLiveOrderSearchGroup {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin-left: auto !important;
+  flex: 0 0 auto !important;
+  height: 52px !important;
+  min-height: 52px !important;
+  max-height: 52px !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.amzLiveOrderSearchField.sapMSF {
+  height: 34px !important;
+  min-height: 34px !important;
+  max-height: 34px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  vertical-align: middle !important;
+}
+
+.amzLiveOrderSearchField .sapMSFF {
+  height: 34px !important;
+  min-height: 34px !important;
+  max-height: 34px !important;
+  border-radius: 6px !important;
+  border: 1.5px solid #0050b3 !important;
+  background: #ffffff !important;
+  box-sizing: border-box !important;
+  box-shadow: 0 1px 3px rgba(0, 80, 179, 0.1) !important;
+  display: flex !important;
+  align-items: center !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.amzLiveOrderSearchField .sapMSFF:focus-within {
+  border-color: #003a8c !important;
+  box-shadow: 0 0 0 2px rgba(0, 80, 179, 0.22) !important;
+}
+
+.amzLiveOrderSearchField .sapMSFI {
+  height: 32px !important;
+  line-height: 32px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  padding: 0 8px !important;
+  box-sizing: border-box !important;
+  border: none !important;
+  background: transparent !important;
+  color: #0f172a !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+.amzLiveOrderSearchField .sapMSFI::placeholder {
+  color: #64748b !important;
+  font-size: 11.5px !important;
+  font-weight: 400 !important;
+}
+
+.amzLiveOrderSearchField .sapMSFC,
+.amzLiveOrderSearchField .sapMSFS {
+  height: 32px !important;
+  line-height: 32px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+}
+
+.amzLiveOrderSearchField .sapMSFC .sapUiIcon,
+.amzLiveOrderSearchField .sapMSFS .sapUiIcon {
+  font-size: 12px !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.amzLiveOrderSearchGroup .sapMBtn,
+.amzFetchLiveBtn.sapMBtn {
+  height: 34px !important;
+  min-height: 34px !important;
+  max-height: 34px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  vertical-align: middle !important;
+}
+
+.amzLiveOrderSearchGroup .sapMBtn .sapMBtnInner,
+.amzFetchLiveBtn .sapMBtnInner {
+  height: 34px !important;
+  min-height: 34px !important;
+  max-height: 34px !important;
+  line-height: 32px !important;
+  padding: 0 12px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  border-radius: 6px !important;
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border: 1px solid transparent !important;
+}
+
+.amzLiveOrderSearchGroup .sapMBtn .sapMBtnContent,
+.amzFetchLiveBtn .sapMBtnContent {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 32px !important;
+  height: 32px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  white-space: nowrap !important;
+}
+
+.amzLiveOrderSearchGroup .sapMBtn .sapMBtnIcon,
+.amzFetchLiveBtn .sapMBtnIcon {
+  font-size: 13px !important;
+  line-height: 32px !important;
+  height: 32px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin-right: 5px !important;
+}
+
+.amzFetchLiveBtn .sapMBtnInner {
+  background: #0050b3 !important;
+  border-color: #0050b3 !important;
+  color: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(0, 80, 179, 0.2) !important;
+}
+
+.amzFetchLiveBtn:hover .sapMBtnInner {
+  background: #003a8c !important;
+  border-color: #003a8c !important;
+}
+
+.amzFetchLiveBtn .sapMBtnIcon {
+  color: #ffffff !important;
 }
 
 .amzKpiTileTop {
@@ -3100,3 +3519,227 @@ html body #exceptionsUserAvatar .sapMAvatarInitials {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4) !important;
   user-select: none !important;
 }
+
+/* Table Personalization Dialog & Settings Styles */
+.amzTableSettingsBtn {
+  margin-left: 4px !important;
+}
+
+.amzPersoDialog .sapMDialogSection {
+  background-color: #f8fafc !important;
+  overflow: hidden !important;
+}
+
+.amzPersoDialog .sapMDialogScroll,
+.amzPersoDialog .sapMDialogScrollCont {
+  height: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+
+.amzPersoDialog .sapMITB {
+  height: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+}
+
+.amzPersoDialog .sapMITBHeader {
+  flex: 0 0 auto !important;
+}
+
+.amzPersoDialog .sapMITBContainerContent {
+  flex: 1 1 0px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  height: auto !important;
+  overflow: hidden !important;
+}
+
+.amzPersoDialog .sapMITBContent {
+  flex: 1 1 0px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  height: auto !important;
+  box-sizing: border-box !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.amzPersoHeaderIcon {
+  font-size: 1.15rem !important;
+  color: #0284c7 !important;
+}
+
+.amzPersoToolbar {
+  background: transparent !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  padding: 0 4px 6px 4px !important;
+  flex: 0 0 auto !important;
+}
+
+.amzPersoTabBody {
+  height: 100% !important;
+  flex: 1 1 0px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  box-sizing: border-box !important;
+  padding: 0.5rem 0.85rem !important;
+  margin: 0 !important;
+}
+
+.amzPersoSectionTitle {
+  flex: 0 0 auto !important;
+  color: #1e293b !important;
+  font-weight: 600 !important;
+}
+
+.amzPersoWidthsTabBody .sapMMsgStrip {
+  flex: 0 0 auto !important;
+  margin-bottom: 0.4rem !important;
+}
+
+.amzPersoPresetsToolbar {
+  flex: 0 0 auto !important;
+  margin-bottom: 0.25rem !important;
+  border-bottom: none !important;
+  padding-bottom: 2px !important;
+}
+
+.amzPersoWidthsTitle {
+  margin-top: 0.35rem !important;
+  margin-bottom: 0.25rem !important;
+}
+
+/* ── Inside Container Lists & Layout ────────────────────────────── */
+.amzPersoColumnsList,
+.amzPersoWidthsList {
+  background-color: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 8px !important;
+  flex: 1 1 0px !important;
+  min-height: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+  scroll-behavior: smooth !important;
+}
+
+@supports (-moz-appearance: none) {
+  .amzPersoColumnsList,
+  .amzPersoWidthsList {
+    scrollbar-width: thin !important;
+    scrollbar-color: #cbd5e1 transparent !important;
+  }
+}
+
+.amzPersoColumnsList {
+  margin-top: 0.4rem !important;
+  flex: 0 1 auto !important;
+  max-height: 19.5rem !important;
+  min-height: 10rem !important;
+}
+
+.amzPersoWidthsList {
+  flex: 0 1 auto !important;
+  max-height: 12.5rem !important;
+  min-height: 6rem !important;
+}
+
+/* ── Modern Sleek Scrollbar Styling ─────────────────────────────── */
+.amzPersoColumnsList::-webkit-scrollbar,
+.amzPersoWidthsList::-webkit-scrollbar,
+.amzPersoDialog *::-webkit-scrollbar {
+  width: 6px !important;
+  height: 6px !important;
+}
+
+.amzPersoColumnsList::-webkit-scrollbar-track,
+.amzPersoWidthsList::-webkit-scrollbar-track,
+.amzPersoDialog *::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+.amzPersoColumnsList::-webkit-scrollbar-thumb,
+.amzPersoWidthsList::-webkit-scrollbar-thumb,
+.amzPersoDialog *::-webkit-scrollbar-thumb {
+  background: #cbd5e1 !important;
+  border-radius: 4px !important;
+}
+
+.amzPersoColumnsList::-webkit-scrollbar-thumb:hover,
+.amzPersoWidthsList::-webkit-scrollbar-thumb:hover,
+.amzPersoDialog *::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8 !important;
+}
+
+.amzPersoColumnsList::-webkit-scrollbar-button,
+.amzPersoWidthsList::-webkit-scrollbar-button,
+.amzPersoDialog *::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.amzPersoColumnsList::-webkit-scrollbar-corner,
+.amzPersoWidthsList::-webkit-scrollbar-corner,
+.amzPersoDialog *::-webkit-scrollbar-corner {
+  background: transparent !important;
+}
+
+/* ── List Items & Row Clearance ─────────────────────────────────── */
+.amzPersoListItem {
+  border-bottom: 1px solid #f1f5f9 !important;
+  transition: background-color 0.15s ease !important;
+}
+
+.amzPersoListItem:last-child {
+  border-bottom: none !important;
+}
+
+.amzPersoListItem:hover {
+  background-color: #f8fafc !important;
+}
+
+.amzPersoListItemRow {
+  padding-right: 4px !important;
+}
+
+.amzPersoColumnsList .sapMLIB,
+.amzPersoWidthsList .sapMLIB {
+  padding: 0 !important;
+}
+
+.amzPersoColumnsList .sapMLIBContent,
+.amzPersoWidthsList .sapMLIBContent {
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.amzPersoCheckbox .sapMCbLabel {
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  color: #1e293b !important;
+}
+
+.amzPersoWidthBadge.sapMObjStatus {
+  font-family: "IBM Plex Mono", Consolas, monospace !important;
+  font-size: 11px !important;
+  padding: 2px 6px !important;
+  border-radius: 3px !important;
+}
+
+.amzPersoColName {
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  color: #1e293b !important;
+}

@@ -171,6 +171,7 @@ sap.ui.define([
         { label: "SAP amt", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
         { label: "Currency", property: "currency", type: EdmType.String, width: 10 },
         { label: "SAP SD document", property: "s4Document", type: EdmType.String, width: 16 },
+        { label: "SAP Payment document", property: "s4PaymentDocument", type: EdmType.String, width: 18 },
         { label: "SAP Document Date", property: "s4DocumentDate", type: EdmType.String, width: 18 },
         { label: "Status", property: "transactionStatus", type: EdmType.String, width: 12 },
         { label: "Posted date (PST)", property: "postedDate", type: EdmType.String, width: 24 },
@@ -292,11 +293,14 @@ sap.ui.define([
 
     _formatRow(row) {
       const amazonAmount = Number(row.amazonAmount) || 0;
-      const s4Amount = Number(row.s4Amount) || 0;
+      let s4Amount = Number(row.s4Amount) || 0;
       const type = String(row.transactionType || "").toUpperCase();
       const rawStatus = String(row.transactionStatus || "").trim();
       const statusNorm = rawStatus.toUpperCase().replace(/[-\s]/g, "_");
       const cat = String(row.category || "").toUpperCase();
+      if ((type === "REFUND" || cat === "BLOCKED_REFUND" || cat === "MISSING_REFUND") && s4Amount !== 0) {
+        s4Amount = -Math.abs(s4Amount);
+      }
       const postedDatePst = this._formatPostedDatePst(row.postedDate);
 
       let categoryState = "None";
@@ -323,8 +327,11 @@ sap.ui.define([
 
       return {
         ...row,
+        s4Amount,
         finEventGroup: row.finEventGroup || "",
         settlement: row.settlement || "",
+        s4Document: row.s4Document || "",
+        s4PaymentDocument: row.s4PaymentDocument || "",
         s4DocumentDate: row.s4DocumentDate || "",
         transactionType: type,
         transactionStatus: statusFormatted,

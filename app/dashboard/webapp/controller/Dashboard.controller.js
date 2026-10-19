@@ -5,7 +5,8 @@ sap.ui.define([
   "sap/ui/core/format/DateFormat",
   "sap/m/MessageBox",
   "sap/m/MessageToast",
-  "sap/m/HBox"
+  "sap/m/HBox",
+  "sap/ui/core/Fragment"
 ], (
   Controller,
   JSONModel,
@@ -13,7 +14,8 @@ sap.ui.define([
   DateFormat,
   MessageBox,
   MessageToast,
-  HBox
+  HBox,
+  Fragment
 ) => {
   "use strict";
 
@@ -24,6 +26,41 @@ sap.ui.define([
   const EXCEPTIONS_PATH = "/odata/v4/amazon-transactions/getAmazonS4Exceptions";
   const MARKETPLACE_ID = "ATVPDKIKX0DER";
   const TIMEZONE = "America/Los_Angeles";
+
+  const DEFAULT_SOLD_TO = "1222689";
+  const DEFAULT_CREATED_BY = "INF_AMZN_QS4";
+  const DEFAULT_CUSTOMER_PO_TYPE = "AMZ";
+  const DEFAULT_SALES_ORDER_TYPE = "SO";
+  const DEFAULT_CREDIT_MEMO_TYPE = "ZCR";
+  const DEFAULT_PAYMENT_LEDGER = "0L";
+  const DEFAULT_PAYMENT_DOCUMENT_TYPE = "DG";
+
+  function buildODataParams(params) {
+    const parts = [];
+    for (const [key, val] of Object.entries(params)) {
+      if (val !== undefined && val !== null) {
+        parts.push(`${key}='${String(val).replace(/'/g, "''")}'`);
+      }
+    }
+    return `(${parts.join(",")})`;
+  }
+
+  const DEFAULT_TABLE_COLUMNS = [
+    { key: "colReportCategory", label: "Category", visible: true, defaultWidth: "7.5%", width: "7.5%", matchesSearch: true },
+    { key: "colReportType", label: "Type", visible: true, defaultWidth: "5%", width: "5%", matchesSearch: true },
+    { key: "colReportAccountType", label: "Acct Type", visible: true, defaultWidth: "6.5%", width: "6.5%", matchesSearch: true },
+    { key: "colReportOrderId", label: "Order ID", visible: true, defaultWidth: "9%", width: "9%", matchesSearch: true },
+    { key: "colReportDocumentId", label: "Amz Doc", visible: true, defaultWidth: "7.5%", width: "7.5%", matchesSearch: true },
+    { key: "colReportPostedDate", label: "Posted Date (PST)", visible: true, defaultWidth: "8%", width: "8%", matchesSearch: true },
+    { key: "colReportFinEventGroup", label: "Fin Event Group", visible: true, defaultWidth: "10%", width: "10%", matchesSearch: true },
+    { key: "colReportSettlement", label: "Settlement", visible: true, defaultWidth: "9.5%", width: "9.5%", matchesSearch: true },
+    { key: "colReportAmazonAmount", label: "Amz Amt", visible: true, defaultWidth: "5.5%", width: "5.5%", matchesSearch: true },
+    { key: "colReportS4Amount", label: "SAP Amt", visible: true, defaultWidth: "5%", width: "5%", matchesSearch: true },
+    { key: "colReportS4Document", label: "SAP SD Doc", visible: true, defaultWidth: "7%", width: "7%", matchesSearch: true },
+    { key: "colReportS4PaymentDocument", label: "SAP Pay Doc", visible: true, defaultWidth: "7%", width: "7%", matchesSearch: true },
+    { key: "colReportS4DocumentDate", label: "SAP Doc Date", visible: true, defaultWidth: "7%", width: "7%", matchesSearch: true },
+    { key: "colReportStatus", label: "Status", visible: true, defaultWidth: "5.5%", width: "5.5%", matchesSearch: true }
+  ];
 
   return Controller.extend("amz.dashboard.controller.Dashboard", {
     async onInit() {
@@ -42,34 +79,135 @@ sap.ui.define([
         pattern: "yyyy-MM-dd"
       });
 
+      this._initTablePersoModel();
+
       await this._loadServerConfig();
       // Do not load data on page init; data is loaded when user clicks the "Go" button.
     },
 
     async _loadServerConfig() {
       const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.has("dateDelay") || urlParams.has("delay")) {
-        return;
-      }
       try {
+        let config;
         const res = await fetch("/api/config", { credentials: "same-origin" });
         if (res.ok) {
-          const config = await res.json();
-          const serverDelay = Number(config?.dateDelayDays);
-          if (!isNaN(serverDelay) && serverDelay >= 0) {
-            const kpi = this.getView().getModel("kpi");
-            const currentDelay = kpi?.getProperty("/dateDelayDays");
-            if (currentDelay !== serverDelay && kpi) {
-              kpi.setProperty("/dateDelayDays", serverDelay);
-              const targetDate = new Date();
-              targetDate.setDate(targetDate.getDate() - serverDelay);
-              kpi.setProperty("/calendarDate", targetDate);
+          config = await res.json();
+        } else {
+          // Fallback to CAP OData function if /api/config is unavailable
+          const odataRes = await fetch("/odata/v4/s4hana/getDashboardFilterDefaults()", {
+            credentials: "same-origin",
+            headers: this._kpiHeaders()
+          });
+          if (odataRes.ok) {
+            const data = await odataRes.json();
+            const odataVal = data?.value || data;
+            if (odataVal) {
+              config = {
+                dateDelayDays: odataVal.dateDelayDays,
+                defaultFilters: odataVal
+              };
             }
+          }
+        }
+
+        if (config) {
+          const kpi = this.getView().getModel("kpi");
+          if (!urlParams.has("dateDelay") && !urlParams.has("delay")) {
+            const serverDelay = Number(config?.dateDelayDays);
+            if (!isNaN(serverDelay) && serverDelay >= 0 && kpi) {
+              const currentDelay = kpi.getProperty("/dateDelayDays");
+              if (currentDelay !== serverDelay) {
+                kpi.setProperty("/dateDelayDays", serverDelay);
+                const targetDate = new Date();
+                targetDate.setDate(targetDate.getDate() - serverDelay);
+                kpi.setProperty("/calendarDate", targetDate);
+              }
+            }
+          }
+
+          const defaults = config.defaultFilters || config.filters;
+          if (defaults && kpi) {
+            this._applyDefaultFilterParameters(defaults);
           }
         }
       } catch (e) {
         // Fall back gracefully to Component default
       }
+    },
+
+    _applyDefaultFilterParameters(defaults) {
+      this._defaultFilters = defaults;
+      const kpi = this.getView().getModel("kpi");
+      if (!kpi) return;
+
+      const soldTo = defaults.soldToParty || DEFAULT_SOLD_TO;
+      const createdBy = defaults.createdByUser || DEFAULT_CREATED_BY;
+      const poType = defaults.customerPoType || DEFAULT_CUSTOMER_PO_TYPE;
+      const soType = defaults.salesOrderType || DEFAULT_SALES_ORDER_TYPE;
+      const cmType = defaults.creditMemoType || DEFAULT_CREDIT_MEMO_TYPE;
+      const docType = defaults.paymentDocumentType || DEFAULT_PAYMENT_DOCUMENT_TYPE;
+      const ledger = defaults.paymentLedger || DEFAULT_PAYMENT_LEDGER;
+      const postingKeys = defaults.paymentPostingKeys || "11, 01";
+
+      kpi.setProperty("/defaultSoldToParty", soldTo);
+      kpi.setProperty("/defaultCreatedByUser", createdBy);
+      kpi.setProperty("/defaultCustomerPoType", poType);
+      kpi.setProperty("/defaultSalesOrderType", soType);
+      kpi.setProperty("/defaultCreditMemoType", cmType);
+      kpi.setProperty("/defaultPaymentDocumentType", docType);
+      kpi.setProperty("/defaultPaymentLedger", ledger);
+      kpi.setProperty("/defaultPaymentPostingKeys", postingKeys);
+
+      if (kpi.getProperty("/soldToParty") === DEFAULT_SOLD_TO || !kpi.getProperty("/soldToParty")) {
+        kpi.setProperty("/soldToParty", soldTo);
+      }
+      if (kpi.getProperty("/cmSoldToParty") === DEFAULT_SOLD_TO || !kpi.getProperty("/cmSoldToParty")) {
+        kpi.setProperty("/cmSoldToParty", soldTo);
+      }
+
+      if (kpi.getProperty("/createdByUser") === DEFAULT_CREATED_BY || !kpi.getProperty("/createdByUser")) {
+        kpi.setProperty("/createdByUser", createdBy);
+      }
+      if (kpi.getProperty("/cmCreatedByUser") === DEFAULT_CREATED_BY || !kpi.getProperty("/cmCreatedByUser")) {
+        kpi.setProperty("/cmCreatedByUser", createdBy);
+      }
+      if (kpi.getProperty("/dgCreatedByUser") === DEFAULT_CREATED_BY || !kpi.getProperty("/dgCreatedByUser")) {
+        kpi.setProperty("/dgCreatedByUser", createdBy);
+      }
+
+      if (kpi.getProperty("/customerPoType") === DEFAULT_CUSTOMER_PO_TYPE || !kpi.getProperty("/customerPoType")) {
+        kpi.setProperty("/customerPoType", poType);
+      }
+      if (kpi.getProperty("/cmCustomerPoType") === DEFAULT_CUSTOMER_PO_TYPE || !kpi.getProperty("/cmCustomerPoType")) {
+        kpi.setProperty("/cmCustomerPoType", poType);
+      }
+
+      if (kpi.getProperty("/salesOrderType") === DEFAULT_SALES_ORDER_TYPE || !kpi.getProperty("/salesOrderType")) {
+        kpi.setProperty("/salesOrderType", soType);
+      }
+      if (kpi.getProperty("/creditMemoType") === DEFAULT_CREDIT_MEMO_TYPE || !kpi.getProperty("/creditMemoType")) {
+        kpi.setProperty("/creditMemoType", cmType);
+      }
+      if (kpi.getProperty("/paymentDocumentType") === DEFAULT_PAYMENT_DOCUMENT_TYPE || !kpi.getProperty("/paymentDocumentType")) {
+        kpi.setProperty("/paymentDocumentType", docType);
+      }
+      if (kpi.getProperty("/paymentLedger") === DEFAULT_PAYMENT_LEDGER || !kpi.getProperty("/paymentLedger")) {
+        kpi.setProperty("/paymentLedger", ledger);
+      }
+      if (kpi.getProperty("/paymentPostingKeys") === "11, 01" || !kpi.getProperty("/paymentPostingKeys")) {
+        kpi.setProperty("/paymentPostingKeys", postingKeys);
+      }
+
+      this._updateSalesOrderFilterDescription();
+      this._updateCreditMemoFilterDescription();
+      this._updatePaymentDgFilterDescription();
+    },
+
+    _getDefaultFilter(name, fallback) {
+      if (this._defaultFilters && this._defaultFilters[name] !== undefined) {
+        return this._defaultFilters[name];
+      }
+      return fallback;
     },
 
     onGo() {
@@ -122,6 +260,43 @@ sap.ui.define([
           }, this);
         }
       });
+
+      // Attach clear button click delegates to runtime filter inputs
+      const filterInputMappings = [
+        { id: "inputSoSoldTo", path: "/soldToParty", updateFn: "_updateSalesOrderFilterDescription" },
+        { id: "inputSoCreatedBy", path: "/createdByUser", updateFn: "_updateSalesOrderFilterDescription" },
+        { id: "inputSoPoType", path: "/customerPoType", updateFn: "_updateSalesOrderFilterDescription" },
+        { id: "inputSoOrderType", path: "/salesOrderType", updateFn: "_updateSalesOrderFilterDescription" },
+        { id: "inputCmSoldTo", path: "/cmSoldToParty", updateFn: "_updateCreditMemoFilterDescription" },
+        { id: "inputCmCreatedBy", path: "/cmCreatedByUser", updateFn: "_updateCreditMemoFilterDescription" },
+        { id: "inputCmType", path: "/creditMemoType", updateFn: "_updateCreditMemoFilterDescription" },
+        { id: "inputCmPoType", path: "/cmCustomerPoType", updateFn: "_updateCreditMemoFilterDescription" },
+        { id: "inputDgCreatedBy", path: "/dgCreatedByUser", updateFn: "_updatePaymentDgFilterDescription" },
+        { id: "inputDgDocType", path: "/paymentDocumentType", updateFn: "_updatePaymentDgFilterDescription" },
+        { id: "inputDgLedger", path: "/paymentLedger", updateFn: "_updatePaymentDgFilterDescription" }
+      ];
+
+      filterInputMappings.forEach((m) => {
+        const ctrl = this.byId(m.id);
+        if (ctrl && !ctrl._clearDelegateAttached) {
+          ctrl._clearDelegateAttached = true;
+          ctrl.addEventDelegate({
+            onclick: (oEvent) => {
+              if (oEvent.target && oEvent.target.closest && oEvent.target.closest(".sapMInputBaseClearButton")) {
+                const kpi = this.getView().getModel("kpi");
+                if (kpi) {
+                  kpi.setProperty(m.path, "");
+                }
+                ctrl.setValue("");
+                if (m.updateFn && typeof this[m.updateFn] === "function") {
+                  this[m.updateFn]();
+                }
+                // Do NOT trigger SAP call when filter in dashboard is removed!
+              }
+            }
+          }, this);
+        }
+      });
     },
 
     onTabSelect(event) {
@@ -131,140 +306,178 @@ sap.ui.define([
     async loadKpis() {
       const kpi = this.getView().getModel("kpi");
       const exceptionsModel = this.getView().getModel("exceptions");
-      const soldToParty = kpi.getProperty("/soldToParty") || "";
-      const createdByUser = kpi.getProperty("/createdByUser") || "";
       const calendarDate = this._toIsoDate(kpi.getProperty("/calendarDate"));
-      const userParam =
-        createdByUser && createdByUser !== "INF_AMZN_QS4"
-          ? `createdByUser='${String(createdByUser).replace(/'/g, "''")}',`
-          : "";
-      const soldToParam =
-        soldToParty && soldToParty !== "1222689"
-          ? `soldToParty='${String(soldToParty).replace(/'/g, "''")}',`
-          : "";
-      const params =
-        `(` +
-        soldToParam +
-        userParam +
-        `calendarDate='${calendarDate}')`;
-      const dgParams =
-        `(` +
-        userParam +
-        `calendarDate='${calendarDate}')`;
+
+      const defSoldTo = this._getDefaultFilter("soldToParty", DEFAULT_SOLD_TO);
+      const defCreatedBy = this._getDefaultFilter("createdByUser", DEFAULT_CREATED_BY);
+      const defPoType = this._getDefaultFilter("customerPoType", DEFAULT_CUSTOMER_PO_TYPE);
+      const defSoType = this._getDefaultFilter("salesOrderType", DEFAULT_SALES_ORDER_TYPE);
+      const defCmType = this._getDefaultFilter("creditMemoType", DEFAULT_CREDIT_MEMO_TYPE);
+      const defDocType = this._getDefaultFilter("paymentDocumentType", DEFAULT_PAYMENT_DOCUMENT_TYPE);
+      const defLedger = this._getDefaultFilter("paymentLedger", DEFAULT_PAYMENT_LEDGER);
+
+      const soParams = buildODataParams({
+        soldToParty: kpi.getProperty("/soldToParty") !== undefined ? kpi.getProperty("/soldToParty") : defSoldTo,
+        createdByUser: kpi.getProperty("/createdByUser") !== undefined ? kpi.getProperty("/createdByUser") : defCreatedBy,
+        calendarDate,
+        customerPoType: kpi.getProperty("/customerPoType") !== undefined ? kpi.getProperty("/customerPoType") : defPoType,
+        salesOrderType: kpi.getProperty("/salesOrderType") !== undefined ? kpi.getProperty("/salesOrderType") : defSoType
+      });
+
+      const cmParams = buildODataParams({
+        soldToParty: kpi.getProperty("/cmSoldToParty") !== undefined ? kpi.getProperty("/cmSoldToParty") : (kpi.getProperty("/soldToParty") || defSoldTo),
+        createdByUser: kpi.getProperty("/cmCreatedByUser") !== undefined ? kpi.getProperty("/cmCreatedByUser") : (kpi.getProperty("/createdByUser") || defCreatedBy),
+        calendarDate,
+        creditMemoType: kpi.getProperty("/creditMemoType") !== undefined ? kpi.getProperty("/creditMemoType") : defCmType,
+        customerPoType: kpi.getProperty("/cmCustomerPoType") !== undefined ? kpi.getProperty("/cmCustomerPoType") : (kpi.getProperty("/customerPoType") || defPoType)
+      });
+
+      const dgParams = buildODataParams({
+        createdByUser: kpi.getProperty("/dgCreatedByUser") !== undefined ? kpi.getProperty("/dgCreatedByUser") : (kpi.getProperty("/createdByUser") || defCreatedBy),
+        calendarDate,
+        documentType: kpi.getProperty("/paymentDocumentType") !== undefined ? kpi.getProperty("/paymentDocumentType") : defDocType,
+        ledger: kpi.getProperty("/paymentLedger") !== undefined ? kpi.getProperty("/paymentLedger") : defLedger
+      });
+
       const exParams =
         `(calendarDate='${calendarDate}',` +
         `marketplaceId='${MARKETPLACE_ID}',` +
         `timezone='${TIMEZONE}')`;
 
       kpi.setProperty("/busy", true);
+      kpi.setProperty("/exceptionsBusy", true);
       kpi.setProperty("/error", "");
       kpi.setProperty("/connectionError", "");
       if (exceptionsModel) {
         exceptionsModel.setProperty("/busy", true);
         exceptionsModel.setProperty("/error", "");
+        exceptionsModel.setProperty("/isLiveOrderActive", false);
+        exceptionsModel.setProperty("/activeLiveOrderId", "");
+        exceptionsModel.setProperty("/liveOrderIdQuery", "");
       }
 
-      // Pre-flight connection check to Amazon & S/4HANA before heavy KPI queries
-      try {
-        const connHeaders = this._kpiHeaders();
-        const connRes = await fetch("/odata/v4/amazon-transactions/checkConnections()", {
-          method: "GET",
-          headers: connHeaders,
-          credentials: "same-origin"
+      const headers = this._kpiHeaders();
+
+      // 1. Asynchronous connection pre-flight check (runs non-blocking in background)
+      fetch("/odata/v4/amazon-transactions/checkConnections()", {
+        method: "GET",
+        headers,
+        credentials: "same-origin"
+      })
+        .then(async (connRes) => {
+          if (connRes.ok) {
+            const connData = await connRes.json();
+            const connResult = connData?.value || connData;
+            const amzStatus = connResult?.amazon;
+            const s4Status = connResult?.s4hana;
+            const issues = [];
+            if (amzStatus && !amzStatus.connected) {
+              issues.push(`Amazon SP-API: ${amzStatus.message || "Disconnected"}`);
+            }
+            if (s4Status && !s4Status.connected) {
+              issues.push(`S/4HANA: ${s4Status.message || "Disconnected"}`);
+            }
+            if (issues.length > 0) {
+              kpi.setProperty("/connectionStatus", "Warning");
+              kpi.setProperty("/connectionError", `Connection Notice: ${issues.join(" · ")}`);
+            } else {
+              kpi.setProperty("/connectionStatus", "Success");
+              kpi.setProperty("/connectionError", "");
+            }
+          }
+        })
+        .catch((connErr) => {
+          console.warn("Connection pre-flight check failed:", connErr);
         });
-        if (connRes.ok) {
-          const connData = await connRes.json();
-          const connResult = connData?.value || connData;
-          const amzStatus = connResult?.amazon;
-          const s4Status = connResult?.s4hana;
-          const issues = [];
-          if (amzStatus && !amzStatus.connected) {
-            issues.push(`Amazon SP-API: ${amzStatus.message || "Disconnected"}`);
+
+      // 2. Fast KPI Endpoints: Sales Orders, Credit Memos, Payment Document DG
+      // Unblocks main dashboard view immediately (~2-3s) instead of waiting for heavy exceptions table
+      const fastKpisPromise = Promise.all([
+        fetch(`${SO_KPI_PATH}${soParams}`, {
+          method: "GET",
+          headers,
+          credentials: "same-origin"
+        }),
+        fetch(`${CM_KPI_PATH}${cmParams}`, {
+          method: "GET",
+          headers,
+          credentials: "same-origin"
+        }),
+        fetch(`${DG_KPI_PATH}${dgParams}`, {
+          method: "GET",
+          headers,
+          credentials: "same-origin"
+        })
+      ])
+        .then(async ([soRes, cmRes, dgRes]) => {
+          if (!soRes.ok) {
+            throw new Error(this._extractError(await soRes.text(), soRes.status));
           }
-          if (s4Status && !s4Status.connected) {
-            issues.push(`S/4HANA: ${s4Status.message || "Disconnected"}`);
+          if (!cmRes.ok) {
+            throw new Error(this._extractError(await cmRes.text(), cmRes.status));
           }
-          if (issues.length > 0) {
-            kpi.setProperty("/connectionStatus", "Warning");
-            kpi.setProperty("/connectionError", `Connection Notice: ${issues.join(" · ")}`);
+          if (!dgRes.ok) {
+            throw new Error(this._extractError(await dgRes.text(), dgRes.status));
+          }
+
+          const [soData, cmData, dgData] = await Promise.all([
+            soRes.json(),
+            cmRes.json(),
+            dgRes.json()
+          ]);
+          this._applySalesOrderKpis(kpi, soData);
+          this._applyCreditMemoKpis(kpi, cmData);
+          this._applyPaymentDgKpis(kpi, dgData);
+        })
+        .catch((error) => {
+          const message = error?.message || "Failed to load S/4HANA KPIs";
+          kpi.setProperty("/error", message);
+          MessageBox.error(message, { title: "Dashboard KPI load failed" });
+        })
+        .finally(() => {
+          kpi.setProperty("/busy", false);
+        });
+
+      // 3. Heavy Amazon Exceptions & Transactions endpoint:
+      // Runs in parallel; keeps only the Report Table busy indicator active until complete
+      const exceptionsPromise = fetch(`${EXCEPTIONS_PATH}${exParams}`, {
+        method: "GET",
+        headers,
+        credentials: "same-origin"
+      })
+        .then(async (exListRes) => {
+          if (exListRes.ok) {
+            const exListData = await exListRes.json();
+            this._applyExceptionKpis(kpi, exListData);
+            if (exceptionsModel) {
+              this._applyExceptionsData(exceptionsModel, exListData, calendarDate);
+            }
           } else {
-            kpi.setProperty("/connectionStatus", "Success");
-            kpi.setProperty("/connectionError", "");
+            const exErrorText = await exListRes.text();
+            console.warn("Failed to load Amazon exceptions / transactions:", exListRes.status, exErrorText);
+            const errMsg = this._extractError(exErrorText, exListRes.status);
+            kpi.setProperty("/connectionStatus", "Warning");
+            kpi.setProperty("/connectionError", `Notice: Failed to load Amazon transactions (${exListRes.status}): ${errMsg}`);
+            this._applyExceptionKpis(kpi, {});
+            if (exceptionsModel) {
+              this._applyExceptionsData(exceptionsModel, { items: [] }, calendarDate);
+            }
           }
-        }
-      } catch (connErr) {
-        console.warn("Connection pre-flight check failed:", connErr);
-      }
-
-      try {
-        const headers = this._kpiHeaders();
-        const [soRes, cmRes, dgRes, exListRes] = await Promise.all([
-          fetch(`${SO_KPI_PATH}${params}`, {
-            method: "GET",
-            headers,
-            credentials: "same-origin"
-          }),
-          fetch(`${CM_KPI_PATH}${params}`, {
-            method: "GET",
-            headers,
-            credentials: "same-origin"
-          }),
-          fetch(`${DG_KPI_PATH}${dgParams}`, {
-            method: "GET",
-            headers,
-            credentials: "same-origin"
-          }),
-          fetch(`${EXCEPTIONS_PATH}${exParams}`, {
-            method: "GET",
-            headers,
-            credentials: "same-origin"
-          })
-        ]);
-
-        if (!soRes.ok) {
-          throw new Error(this._extractError(await soRes.text(), soRes.status));
-        }
-        if (!cmRes.ok) {
-          throw new Error(this._extractError(await cmRes.text(), cmRes.status));
-        }
-        if (!dgRes.ok) {
-          throw new Error(this._extractError(await dgRes.text(), dgRes.status));
-        }
-
-        const soData = await soRes.json();
-        const cmData = await cmRes.json();
-        const dgData = await dgRes.json();
-        this._applySalesOrderKpis(kpi, soData);
-        this._applyCreditMemoKpis(kpi, cmData);
-        this._applyPaymentDgKpis(kpi, dgData);
-
-        if (exListRes.ok) {
-          const exListData = await exListRes.json();
-          this._applyExceptionKpis(kpi, exListData);
+        })
+        .catch((err) => {
+          console.error("Failed to load Amazon exceptions:", err);
           if (exceptionsModel) {
-            this._applyExceptionsData(exceptionsModel, exListData, calendarDate);
+            exceptionsModel.setProperty("/error", err?.message || "Failed to load exceptions");
           }
-        } else {
-          const exErrorText = await exListRes.text();
-          console.warn("Failed to load Amazon exceptions / transactions:", exListRes.status, exErrorText);
-          const errMsg = this._extractError(exErrorText, exListRes.status);
-          kpi.setProperty("/connectionStatus", "Warning");
-          kpi.setProperty("/connectionError", `Notice: Failed to load Amazon transactions (${exListRes.status}): ${errMsg}`);
-          this._applyExceptionKpis(kpi, {});
+        })
+        .finally(() => {
+          kpi.setProperty("/exceptionsBusy", false);
           if (exceptionsModel) {
-            this._applyExceptionsData(exceptionsModel, { items: [] }, calendarDate);
+            exceptionsModel.setProperty("/busy", false);
           }
-        }
-      } catch (error) {
-        const message = error?.message || "Failed to load KPIs";
-        kpi.setProperty("/error", message);
-        MessageBox.error(message, { title: "Dashboard load failed" });
-      } finally {
-        kpi.setProperty("/busy", false);
-        if (exceptionsModel) {
-          exceptionsModel.setProperty("/busy", false);
-        }
-      }
+        });
+
+      return Promise.allSettled([fastKpisPromise, exceptionsPromise]);
     },
 
     _kpiHeaders() {
@@ -299,8 +512,18 @@ sap.ui.define([
       kpi.setProperty("/completedOrders", this._formatSlice(completed));
       kpi.setProperty("/deliveryBlocked", this._formatSlice(blocked));
       kpi.setProperty("/openOrders", this._formatSlice(open));
-      kpi.setProperty("/soldToParty", data.soldToParty || kpi.getProperty("/soldToParty"));
-      kpi.setProperty("/createdByUser", data.createdByUser || kpi.getProperty("/createdByUser"));
+      if (data.soldToParty !== undefined) {
+        kpi.setProperty("/soldToParty", data.soldToParty);
+      }
+      if (data.createdByUser !== undefined) {
+        kpi.setProperty("/createdByUser", data.createdByUser);
+      }
+      if (data.customerPoType !== undefined) {
+        kpi.setProperty("/customerPoType", data.customerPoType);
+      }
+      if (data.salesOrderType !== undefined) {
+        kpi.setProperty("/salesOrderType", data.salesOrderType);
+      }
       if (data.calendarDate) {
         const parts = String(data.calendarDate).split("-").map(Number);
         if (parts.length === 3) {
@@ -331,6 +554,18 @@ sap.ui.define([
       kpi.setProperty("/completedCreditMemos", this._formatSlice(completed));
       kpi.setProperty("/billingBlocked", this._formatSlice(blocked));
       kpi.setProperty("/openCreditMemos", this._formatSlice(open));
+      if (data.soldToParty !== undefined) {
+        kpi.setProperty("/cmSoldToParty", data.soldToParty);
+      }
+      if (data.createdByUser !== undefined) {
+        kpi.setProperty("/cmCreatedByUser", data.createdByUser);
+      }
+      if (data.customerPoType !== undefined) {
+        kpi.setProperty("/cmCustomerPoType", data.customerPoType);
+      }
+      if (data.creditMemoType !== undefined) {
+        kpi.setProperty("/creditMemoType", data.creditMemoType);
+      }
       kpi.setProperty("/cmFilterDescription", data.filterDescription || "");
 
       const shares = this._calcShares(all.count, blocked.count, open.count);
@@ -353,9 +588,24 @@ sap.ui.define([
       kpi.setProperty("/allDgDocuments", this._formatSlice(all));
       kpi.setProperty("/clearedDgDocuments", this._formatSlice(cleared));
       kpi.setProperty("/openDgDocuments", this._formatSlice(open));
+      kpi.setProperty("/allShipmentDocuments", this._formatSlice(data.allShipmentDocuments || all.shipment || {}));
+      kpi.setProperty("/allRefundDocuments", this._formatSlice(data.allRefundDocuments || all.refund || {}));
+      kpi.setProperty("/clearedShipmentDocuments", this._formatSlice(data.clearedShipmentDocuments || cleared.shipment || {}));
+      kpi.setProperty("/clearedRefundDocuments", this._formatSlice(data.clearedRefundDocuments || cleared.refund || {}));
+      kpi.setProperty("/openShipmentDocuments", this._formatSlice(data.openShipmentDocuments || open.shipment || {}));
+      kpi.setProperty("/openRefundDocuments", this._formatSlice(data.openRefundDocuments || open.refund || {}));
       kpi.setProperty("/allDg", this._formatSlice(all));
       kpi.setProperty("/clearedDg", this._formatSlice(cleared));
       kpi.setProperty("/openDg", this._formatSlice(open));
+      if (data.createdByUser !== undefined) {
+        kpi.setProperty("/dgCreatedByUser", data.createdByUser);
+      }
+      if (data.documentType !== undefined) {
+        kpi.setProperty("/paymentDocumentType", data.documentType);
+      }
+      if (data.ledger !== undefined) {
+        kpi.setProperty("/paymentLedger", data.ledger);
+      }
       kpi.setProperty("/dgFilterDescription", data.filterDescription || "");
 
       const shares = this._calcShares(all.count, cleared.count, open.count);
@@ -370,8 +620,301 @@ sap.ui.define([
       );
     },
 
+    _updateSalesOrderFilterDescription() {
+      const kpi = this.getView().getModel("kpi");
+      if (!kpi) return;
+      const calendarDate = this._toIsoDate(kpi.getProperty("/calendarDate"));
+      const createdByUser = (kpi.getProperty("/createdByUser") || "").trim();
+      const customerPoType = (kpi.getProperty("/customerPoType") || "").trim();
+      const salesOrderType = (kpi.getProperty("/salesOrderType") || "").trim();
+      const soldToParty = (kpi.getProperty("/soldToParty") || "").trim();
+
+      const parts = [`CalendarDate(SalesOrderDate)='${calendarDate}'`];
+      if (createdByUser) parts.push(`CreatedByUser='${createdByUser}'`);
+      if (customerPoType) parts.push(`CustomerPurchaseOrderType='${customerPoType}'`);
+      if (salesOrderType) parts.push(`SalesOrderType='${salesOrderType}'`);
+      if (soldToParty) parts.push(`SoldToParty='${soldToParty}'`);
+      kpi.setProperty("/filterDescription", parts.join(", "));
+    },
+
+    _updateCreditMemoFilterDescription() {
+      const kpi = this.getView().getModel("kpi");
+      if (!kpi) return;
+      const calendarDate = this._toIsoDate(kpi.getProperty("/calendarDate"));
+      const createdByUser = (kpi.getProperty("/cmCreatedByUser") || "").trim();
+      const customerPoType = (kpi.getProperty("/cmCustomerPoType") || "").trim();
+      const creditMemoType = (kpi.getProperty("/creditMemoType") || "").trim();
+      const soldToParty = (kpi.getProperty("/cmSoldToParty") || "").trim();
+
+      const parts = [`CalendarDate(CreditMemoRequestDate)='${calendarDate}'`];
+      if (creditMemoType) parts.push(`CreditMemoRequestType='${creditMemoType}'`);
+      if (soldToParty) parts.push(`SoldToParty='${soldToParty}'`);
+      if (createdByUser) parts.push(`CreatedByUser='${createdByUser}'`);
+      if (customerPoType) parts.push(`CustomerPurchaseOrderType='${customerPoType}'`);
+      kpi.setProperty("/cmFilterDescription", parts.join(", "));
+    },
+
+    _updatePaymentDgFilterDescription() {
+      const kpi = this.getView().getModel("kpi");
+      if (!kpi) return;
+      const calendarDate = this._toIsoDate(kpi.getProperty("/calendarDate"));
+      const createdByUser = (kpi.getProperty("/dgCreatedByUser") || "").trim();
+      const docType = (kpi.getProperty("/paymentDocumentType") || "").trim();
+      const ledger = (kpi.getProperty("/paymentLedger") || "").trim();
+
+      const parts = [`CalendarDate(PostingDate)='${calendarDate}'`];
+      if (createdByUser) parts.push(`CreatedByUser='${createdByUser}'`);
+      if (docType) parts.push(`AccountingDocumentType='${docType}'`);
+      if (ledger) parts.push(`Ledger='${ledger}'`);
+      kpi.setProperty("/dgFilterDescription", parts.join(", "));
+    },
+
+    onSalesOrderFilterLiveChange(oEvent) {
+      const val = oEvent.getParameter("value");
+      if (val === "") {
+        // Filter cleared / removed: update description locally without triggering SAP call
+        this._updateSalesOrderFilterDescription();
+      }
+    },
+
+    onCreditMemoFilterLiveChange(oEvent) {
+      const val = oEvent.getParameter("value");
+      if (val === "") {
+        // Filter cleared / removed: update description locally without triggering SAP call
+        this._updateCreditMemoFilterDescription();
+      }
+    },
+
+    onPaymentDgFilterLiveChange(oEvent) {
+      const val = oEvent.getParameter("value");
+      if (val === "") {
+        // Filter cleared / removed: update description locally without triggering SAP call
+        this._updatePaymentDgFilterDescription();
+      }
+    },
+
+    onSalesOrderFilterChange(oEvent) {
+      const val = oEvent ? oEvent.getParameter("value") : "";
+      this._updateSalesOrderFilterDescription();
+      if (!val || String(val).trim() === "") {
+        // Filter in Dashboard is removed: DO NOT trigger SAP call!
+        return;
+      }
+      this.onApplySalesOrderFilters(oEvent);
+    },
+
+    onCreditMemoFilterChange(oEvent) {
+      const val = oEvent ? oEvent.getParameter("value") : "";
+      this._updateCreditMemoFilterDescription();
+      if (!val || String(val).trim() === "") {
+        // Filter in Dashboard is removed: DO NOT trigger SAP call!
+        return;
+      }
+      this.onApplyCreditMemoFilters(oEvent);
+    },
+
+    onPaymentDgFilterChange(oEvent) {
+      const val = oEvent ? oEvent.getParameter("value") : "";
+      this._updatePaymentDgFilterDescription();
+      if (!val || String(val).trim() === "") {
+        // Filter in Dashboard is removed: DO NOT trigger SAP call!
+        return;
+      }
+      this.onApplyPaymentDgFilters(oEvent);
+    },
+
+    _triggerDebounced(fn, delay) {
+      if (this._filterDebounceTimer) {
+        clearTimeout(this._filterDebounceTimer);
+      }
+      this._filterDebounceTimer = setTimeout(() => {
+        fn();
+      }, delay || 150);
+    },
+
+    async onApplySalesOrderFilters(oEvent) {
+      if (this._filterDebounceTimer) {
+        clearTimeout(this._filterDebounceTimer);
+      }
+      if (oEvent && typeof oEvent.getParameter === "function") {
+        const val = oEvent.getParameter("value");
+        if (val !== undefined && String(val).trim() === "") {
+          this._updateSalesOrderFilterDescription();
+          return;
+        }
+      }
+      const kpi = this.getView().getModel("kpi");
+      const calendarDate = this._toIsoDate(kpi.getProperty("/calendarDate"));
+      const defSoldTo = this._getDefaultFilter("soldToParty", DEFAULT_SOLD_TO);
+      const defCreatedBy = this._getDefaultFilter("createdByUser", DEFAULT_CREATED_BY);
+      const defPoType = this._getDefaultFilter("customerPoType", DEFAULT_CUSTOMER_PO_TYPE);
+      const defSoType = this._getDefaultFilter("salesOrderType", DEFAULT_SALES_ORDER_TYPE);
+
+      const soParams = buildODataParams({
+        soldToParty: kpi.getProperty("/soldToParty") !== undefined ? kpi.getProperty("/soldToParty") : defSoldTo,
+        createdByUser: kpi.getProperty("/createdByUser") !== undefined ? kpi.getProperty("/createdByUser") : defCreatedBy,
+        calendarDate,
+        customerPoType: kpi.getProperty("/customerPoType") !== undefined ? kpi.getProperty("/customerPoType") : defPoType,
+        salesOrderType: kpi.getProperty("/salesOrderType") !== undefined ? kpi.getProperty("/salesOrderType") : defSoType
+      });
+
+      kpi.setProperty("/busy", true);
+      try {
+        const res = await fetch(`${SO_KPI_PATH}${soParams}`, {
+          method: "GET",
+          headers: this._kpiHeaders(),
+          credentials: "same-origin"
+        });
+        if (!res.ok) {
+          throw new Error(this._extractError(await res.text(), res.status));
+        }
+        const data = await res.json();
+        this._applySalesOrderKpis(kpi, data);
+        MessageToast.show("Sales Order filter applied");
+      } catch (err) {
+        const msg = err?.message || "Failed to load Sales Order KPIs";
+        MessageBox.error(msg, { title: "Sales Order Filter Failed" });
+      } finally {
+        kpi.setProperty("/busy", false);
+      }
+    },
+
+    onResetSalesOrderFiltersToDefault() {
+      const kpi = this.getView().getModel("kpi");
+      const defSoldTo = this._getDefaultFilter("soldToParty", DEFAULT_SOLD_TO);
+      const defCreatedBy = this._getDefaultFilter("createdByUser", DEFAULT_CREATED_BY);
+      const defPoType = this._getDefaultFilter("customerPoType", DEFAULT_CUSTOMER_PO_TYPE);
+      const defSoType = this._getDefaultFilter("salesOrderType", DEFAULT_SALES_ORDER_TYPE);
+
+      kpi.setProperty("/soldToParty", defSoldTo);
+      kpi.setProperty("/createdByUser", defCreatedBy);
+      kpi.setProperty("/customerPoType", defPoType);
+      kpi.setProperty("/salesOrderType", defSoType);
+      this._updateSalesOrderFilterDescription();
+      this.onApplySalesOrderFilters();
+    },
+
+    async onApplyCreditMemoFilters(oEvent) {
+      if (this._filterDebounceTimer) {
+        clearTimeout(this._filterDebounceTimer);
+      }
+      if (oEvent && typeof oEvent.getParameter === "function") {
+        const val = oEvent.getParameter("value");
+        if (val !== undefined && String(val).trim() === "") {
+          this._updateCreditMemoFilterDescription();
+          return;
+        }
+      }
+      const kpi = this.getView().getModel("kpi");
+      const calendarDate = this._toIsoDate(kpi.getProperty("/calendarDate"));
+      const defSoldTo = this._getDefaultFilter("soldToParty", DEFAULT_SOLD_TO);
+      const defCreatedBy = this._getDefaultFilter("createdByUser", DEFAULT_CREATED_BY);
+      const defCmType = this._getDefaultFilter("creditMemoType", DEFAULT_CREDIT_MEMO_TYPE);
+      const defPoType = this._getDefaultFilter("customerPoType", DEFAULT_CUSTOMER_PO_TYPE);
+
+      const cmParams = buildODataParams({
+        soldToParty: kpi.getProperty("/cmSoldToParty") !== undefined ? kpi.getProperty("/cmSoldToParty") : defSoldTo,
+        createdByUser: kpi.getProperty("/cmCreatedByUser") !== undefined ? kpi.getProperty("/cmCreatedByUser") : defCreatedBy,
+        calendarDate,
+        creditMemoType: kpi.getProperty("/creditMemoType") !== undefined ? kpi.getProperty("/creditMemoType") : defCmType,
+        customerPoType: kpi.getProperty("/cmCustomerPoType") !== undefined ? kpi.getProperty("/cmCustomerPoType") : defPoType
+      });
+
+      kpi.setProperty("/busy", true);
+      try {
+        const res = await fetch(`${CM_KPI_PATH}${cmParams}`, {
+          method: "GET",
+          headers: this._kpiHeaders(),
+          credentials: "same-origin"
+        });
+        if (!res.ok) {
+          throw new Error(this._extractError(await res.text(), res.status));
+        }
+        const data = await res.json();
+        this._applyCreditMemoKpis(kpi, data);
+        MessageToast.show("Credit Memo filter applied");
+      } catch (err) {
+        const msg = err?.message || "Failed to load Credit Memo KPIs";
+        MessageBox.error(msg, { title: "Credit Memo Filter Failed" });
+      } finally {
+        kpi.setProperty("/busy", false);
+      }
+    },
+
+    onResetCreditMemoFiltersToDefault() {
+      const kpi = this.getView().getModel("kpi");
+      const defSoldTo = this._getDefaultFilter("soldToParty", DEFAULT_SOLD_TO);
+      const defCreatedBy = this._getDefaultFilter("createdByUser", DEFAULT_CREATED_BY);
+      const defPoType = this._getDefaultFilter("customerPoType", DEFAULT_CUSTOMER_PO_TYPE);
+      const defCmType = this._getDefaultFilter("creditMemoType", DEFAULT_CREDIT_MEMO_TYPE);
+
+      kpi.setProperty("/cmSoldToParty", defSoldTo);
+      kpi.setProperty("/cmCreatedByUser", defCreatedBy);
+      kpi.setProperty("/cmCustomerPoType", defPoType);
+      kpi.setProperty("/creditMemoType", defCmType);
+      this._updateCreditMemoFilterDescription();
+      this.onApplyCreditMemoFilters();
+    },
+
+    async onApplyPaymentDgFilters(oEvent) {
+      if (this._filterDebounceTimer) {
+        clearTimeout(this._filterDebounceTimer);
+      }
+      if (oEvent && typeof oEvent.getParameter === "function") {
+        const val = oEvent.getParameter("value");
+        if (val !== undefined && String(val).trim() === "") {
+          this._updatePaymentDgFilterDescription();
+          return;
+        }
+      }
+      const kpi = this.getView().getModel("kpi");
+      const calendarDate = this._toIsoDate(kpi.getProperty("/calendarDate"));
+      const defCreatedBy = this._getDefaultFilter("createdByUser", DEFAULT_CREATED_BY);
+      const defDocType = this._getDefaultFilter("paymentDocumentType", DEFAULT_PAYMENT_DOCUMENT_TYPE);
+      const defLedger = this._getDefaultFilter("paymentLedger", DEFAULT_PAYMENT_LEDGER);
+
+      const dgParams = buildODataParams({
+        createdByUser: kpi.getProperty("/dgCreatedByUser") !== undefined ? kpi.getProperty("/dgCreatedByUser") : defCreatedBy,
+        calendarDate,
+        documentType: kpi.getProperty("/paymentDocumentType") !== undefined ? kpi.getProperty("/paymentDocumentType") : defDocType,
+        ledger: kpi.getProperty("/paymentLedger") !== undefined ? kpi.getProperty("/paymentLedger") : defLedger
+      });
+
+      kpi.setProperty("/busy", true);
+      try {
+        const res = await fetch(`${DG_KPI_PATH}${dgParams}`, {
+          method: "GET",
+          headers: this._kpiHeaders(),
+          credentials: "same-origin"
+        });
+        if (!res.ok) {
+          throw new Error(this._extractError(await res.text(), res.status));
+        }
+        const data = await res.json();
+        this._applyPaymentDgKpis(kpi, data);
+        MessageToast.show("Payment filter applied");
+      } catch (err) {
+        const msg = err?.message || "Failed to load Payment KPIs";
+        MessageBox.error(msg, { title: "Payment Filter Failed" });
+      } finally {
+        kpi.setProperty("/busy", false);
+      }
+    },
+
+    onResetPaymentDgFiltersToDefault() {
+      const kpi = this.getView().getModel("kpi");
+      const defCreatedBy = this._getDefaultFilter("createdByUser", DEFAULT_CREATED_BY);
+      const defDocType = this._getDefaultFilter("paymentDocumentType", DEFAULT_PAYMENT_DOCUMENT_TYPE);
+      const defLedger = this._getDefaultFilter("paymentLedger", DEFAULT_PAYMENT_LEDGER);
+
+      kpi.setProperty("/dgCreatedByUser", defCreatedBy);
+      kpi.setProperty("/paymentDocumentType", defDocType);
+      kpi.setProperty("/paymentLedger", defLedger);
+      this._updatePaymentDgFilterDescription();
+      this.onApplyPaymentDgFilters();
+    },
+
     _applyExceptionKpis(kpi, data) {
-      // 10 slices for shipments & refunds
       kpi.setProperty("/releasedShipment", this._formatSlice(data.releasedShipment || {}));
       kpi.setProperty("/deferredShipment", this._formatSlice(data.deferredShipment || {}));
       kpi.setProperty("/deferredReleasedShipment", this._formatSlice(data.deferredReleasedShipment || {}));
@@ -379,9 +922,29 @@ sap.ui.define([
       kpi.setProperty("/soAmountMismatch", this._formatSlice(data.salesOrderAmountMismatch || {}));
       kpi.setProperty("/missingSalesOrder", this._formatSlice(data.missingSalesOrder || {}));
 
+      // SAP Orders breakdown by Amazon transaction status
+      kpi.setProperty("/sapReleasedOrders", this._formatSlice(data.sapReleasedOrders || {}));
+      kpi.setProperty("/sapDeferredOrders", this._formatSlice(data.sapDeferredOrders || {}));
+      kpi.setProperty("/sapDeferredReleasedOrders", this._formatSlice(data.sapDeferredReleasedOrders || {}));
+      kpi.setProperty("/sapReleasedCompletedOrders", this._formatSlice(data.sapReleasedCompletedOrders || {}));
+      kpi.setProperty("/sapDeferredCompletedOrders", this._formatSlice(data.sapDeferredCompletedOrders || {}));
+      kpi.setProperty("/sapDeferredReleasedCompletedOrders", this._formatSlice(data.sapDeferredReleasedCompletedOrders || {}));
+      kpi.setProperty("/sapReleasedOpenOrders", this._formatSlice(data.sapReleasedOpenOrders || {}));
+      kpi.setProperty("/sapDeferredOpenOrders", this._formatSlice(data.sapDeferredOpenOrders || {}));
+      kpi.setProperty("/sapDeferredReleasedOpenOrders", this._formatSlice(data.sapDeferredReleasedOpenOrders || {}));
+
       kpi.setProperty("/releasedRefund", this._formatSlice(data.releasedRefund || {}));
       kpi.setProperty("/deferredRefund", this._formatSlice(data.deferredRefund || {}));
       kpi.setProperty("/deferredReleasedRefund", this._formatSlice(data.deferredReleasedRefund || {}));
+      kpi.setProperty("/sapReleasedCreditMemos", this._formatSlice(data.sapReleasedCreditMemos || {}));
+      kpi.setProperty("/sapDeferredCreditMemos", this._formatSlice(data.sapDeferredCreditMemos || {}));
+      kpi.setProperty("/sapDeferredReleasedCreditMemos", this._formatSlice(data.sapDeferredReleasedCreditMemos || {}));
+      kpi.setProperty("/sapReleasedCompletedCreditMemos", this._formatSlice(data.sapReleasedCompletedCreditMemos || {}));
+      kpi.setProperty("/sapDeferredCompletedCreditMemos", this._formatSlice(data.sapDeferredCompletedCreditMemos || {}));
+      kpi.setProperty("/sapDeferredReleasedCompletedCreditMemos", this._formatSlice(data.sapDeferredReleasedCompletedCreditMemos || {}));
+      kpi.setProperty("/sapReleasedOpenCreditMemos", this._formatSlice(data.sapReleasedOpenCreditMemos || {}));
+      kpi.setProperty("/sapDeferredOpenCreditMemos", this._formatSlice(data.sapDeferredOpenCreditMemos || {}));
+      kpi.setProperty("/sapDeferredReleasedOpenCreditMemos", this._formatSlice(data.sapDeferredReleasedOpenCreditMemos || {}));
       kpi.setProperty("/creditMemoAmountMismatch", this._formatSlice(data.creditMemoAmountMismatch || {}));
       kpi.setProperty("/cmAmountMismatch", this._formatSlice(data.creditMemoAmountMismatch || {}));
       kpi.setProperty("/missingCreditMemo", this._formatSlice(data.missingCreditMemo || {}));
@@ -429,6 +992,9 @@ sap.ui.define([
       }
       if (model.getProperty("/colFilter_s4Document") === undefined) {
         model.setProperty("/colFilter_s4Document", "");
+      }
+      if (model.getProperty("/colFilter_s4PaymentDocument") === undefined) {
+        model.setProperty("/colFilter_s4PaymentDocument", "");
       }
       if (model.getProperty("/colFilter_s4DocumentDate") === undefined) {
         model.setProperty("/colFilter_s4DocumentDate", "");
@@ -499,10 +1065,136 @@ sap.ui.define([
       model.setProperty("/totalExceptionCount", totalExceptions);
       model.setProperty("/totalExceptionCountDisplay", this._intFormat.format(totalExceptions));
       model.setProperty("/items", items);
-      model.setProperty(
-        "/filterDescription",
-        `${calendarDate} · ${TIMEZONE} · ${MARKETPLACE_ID}`
-      );
+      if (model.getProperty("/isLiveOrderActive")) {
+        const liveId = model.getProperty("/activeLiveOrderId") || calendarDate;
+        model.setProperty("/filterDescription", `Live Order: ${liveId} · ${TIMEZONE} · ${MARKETPLACE_ID}`);
+        model.setProperty("/noDataTitle", `No records for Order ${liveId}`);
+        model.setProperty("/noDataText", "No matching Amazon transactions or S/4HANA documents were found for this Order ID.");
+      } else {
+        model.setProperty(
+          "/filterDescription",
+          `${calendarDate} · ${TIMEZONE} · ${MARKETPLACE_ID}`
+        );
+        model.setProperty("/noDataTitle", "No exceptions found");
+        model.setProperty("/noDataText", "No amount mismatch, missing document, or blocked transactions were returned for the selected date.");
+      }
+
+      // Compute and update SAP sales orders & credit memos status breakdowns on kpi model
+      const kpi = this.getView().getModel("kpi");
+      if (kpi) {
+        let sapRel = data.sapReleasedOrders;
+        let sapDef = data.sapDeferredOrders;
+        let sapDefRel = data.sapDeferredReleasedOrders;
+        let sapRelComp = data.sapReleasedCompletedOrders;
+        let sapDefComp = data.sapDeferredCompletedOrders;
+        let sapDefRelComp = data.sapDeferredReleasedCompletedOrders;
+        let sapRelOpen = data.sapReleasedOpenOrders;
+        let sapDefOpen = data.sapDeferredOpenOrders;
+        let sapDefRelOpen = data.sapDeferredReleasedOpenOrders;
+
+        let sapRelCm = data.sapReleasedCreditMemos;
+        let sapDefCm = data.sapDeferredCreditMemos;
+        let sapDefRelCm = data.sapDeferredReleasedCreditMemos;
+        let sapRelCompCm = data.sapReleasedCompletedCreditMemos;
+        let sapDefCompCm = data.sapDeferredCompletedCreditMemos;
+        let sapDefRelCompCm = data.sapDeferredReleasedCompletedCreditMemos;
+        let sapRelOpenCm = data.sapReleasedOpenCreditMemos;
+        let sapDefOpenCm = data.sapDeferredOpenCreditMemos;
+        let sapDefRelOpenCm = data.sapDeferredReleasedOpenCreditMemos;
+
+        if (!sapRel || !sapDef || !sapDefRel || !sapRelCm || !sapDefCm || !sapDefRelCm) {
+          const createSlices = () => ({
+            rel: { count: 0, totalAmount: 0, currency: "USD" },
+            def: { count: 0, totalAmount: 0, currency: "USD" },
+            defRel: { count: 0, totalAmount: 0, currency: "USD" }
+          });
+          const soTotal = createSlices();
+          const soComp = createSlices();
+          const soOpen = createSlices();
+          const cmTotal = createSlices();
+          const cmComp = createSlices();
+          const cmOpen = createSlices();
+
+          const tally = (target, item, amt, cur) => {
+            if (item.transactionStatus === "RELEASED") {
+              target.rel.count += 1;
+              target.rel.totalAmount += amt;
+              target.rel.currency = cur;
+            } else if (item.transactionStatus === "DEFERRED") {
+              target.def.count += 1;
+              target.def.totalAmount += amt;
+              target.def.currency = cur;
+            } else if (item.transactionStatus === "DEFERRED_RELEASED") {
+              target.defRel.count += 1;
+              target.defRel.totalAmount += amt;
+              target.defRel.currency = cur;
+            }
+          };
+
+          items.forEach((item) => {
+            const amt = Math.abs(Number(item.s4Amount) || 0);
+            const cur = item.currency || "USD";
+            const proc = String(item.overallSDProcessStatus || "").trim().toUpperCase();
+            const docDate = item.s4DocumentDate ? String(item.s4DocumentDate).slice(0, 10) : "";
+            const isDocDateMatch = !calendarDate || (docDate && docDate === calendarDate);
+
+            if (!isDocDateMatch) {
+              return;
+            }
+
+            if (item.transactionType === "SHIPMENT" && item.s4Document && item.category !== "MISSING_ORDER") {
+              tally(soTotal, item, amt, cur);
+              if (proc === "C") tally(soComp, item, amt, cur);
+              else if (proc === "A") tally(soOpen, item, amt, cur);
+            } else if (item.transactionType === "REFUND" && item.s4Document && item.category !== "MISSING_REFUND") {
+              tally(cmTotal, item, amt, cur);
+              if (proc === "C") tally(cmComp, item, amt, cur);
+              else if (proc === "A") tally(cmOpen, item, amt, cur);
+            }
+          });
+
+          sapRel = sapRel || soTotal.rel;
+          sapDef = sapDef || soTotal.def;
+          sapDefRel = sapDefRel || soTotal.defRel;
+          sapRelComp = sapRelComp || soComp.rel;
+          sapDefComp = sapDefComp || soComp.def;
+          sapDefRelComp = sapDefRelComp || soComp.defRel;
+          sapRelOpen = sapRelOpen || soOpen.rel;
+          sapDefOpen = sapDefOpen || soOpen.def;
+          sapDefRelOpen = sapDefRelOpen || soOpen.defRel;
+
+          sapRelCm = sapRelCm || cmTotal.rel;
+          sapDefCm = sapDefCm || cmTotal.def;
+          sapDefRelCm = sapDefRelCm || cmTotal.defRel;
+          sapRelCompCm = sapRelCompCm || cmComp.rel;
+          sapDefCompCm = sapDefCompCm || cmComp.def;
+          sapDefRelCompCm = sapDefRelCompCm || cmComp.defRel;
+          sapRelOpenCm = sapRelOpenCm || cmOpen.rel;
+          sapDefOpenCm = sapDefOpenCm || cmOpen.def;
+          sapDefRelOpenCm = sapDefRelOpenCm || cmOpen.defRel;
+        }
+
+        kpi.setProperty("/sapReleasedOrders", this._formatSlice(sapRel));
+        kpi.setProperty("/sapDeferredOrders", this._formatSlice(sapDef));
+        kpi.setProperty("/sapDeferredReleasedOrders", this._formatSlice(sapDefRel));
+        kpi.setProperty("/sapReleasedCompletedOrders", this._formatSlice(sapRelComp));
+        kpi.setProperty("/sapDeferredCompletedOrders", this._formatSlice(sapDefComp));
+        kpi.setProperty("/sapDeferredReleasedCompletedOrders", this._formatSlice(sapDefRelComp));
+        kpi.setProperty("/sapReleasedOpenOrders", this._formatSlice(sapRelOpen));
+        kpi.setProperty("/sapDeferredOpenOrders", this._formatSlice(sapDefOpen));
+        kpi.setProperty("/sapDeferredReleasedOpenOrders", this._formatSlice(sapDefRelOpen));
+
+        kpi.setProperty("/sapReleasedCreditMemos", this._formatSlice(sapRelCm));
+        kpi.setProperty("/sapDeferredCreditMemos", this._formatSlice(sapDefCm));
+        kpi.setProperty("/sapDeferredReleasedCreditMemos", this._formatSlice(sapDefRelCm));
+        kpi.setProperty("/sapReleasedCompletedCreditMemos", this._formatSlice(sapRelCompCm));
+        kpi.setProperty("/sapDeferredCompletedCreditMemos", this._formatSlice(sapDefCompCm));
+        kpi.setProperty("/sapDeferredReleasedCompletedCreditMemos", this._formatSlice(sapDefRelCompCm));
+        kpi.setProperty("/sapReleasedOpenCreditMemos", this._formatSlice(sapRelOpenCm));
+        kpi.setProperty("/sapDeferredOpenCreditMemos", this._formatSlice(sapDefOpenCm));
+        kpi.setProperty("/sapDeferredReleasedOpenCreditMemos", this._formatSlice(sapDefRelOpenCm));
+      }
+
       this._applyCategoryFilter();
     },
 
@@ -595,11 +1287,14 @@ sap.ui.define([
 
     _formatExceptionRow(row) {
       const amazonAmount = Number(row.amazonAmount) || 0;
-      const s4Amount = Number(row.s4Amount) || 0;
+      let s4Amount = Number(row.s4Amount) || 0;
       const type = String(row.transactionType || "").toUpperCase();
       const rawStatus = String(row.transactionStatus || "").trim();
       const statusNorm = rawStatus.toUpperCase().replace(/[-\s]/g, "_");
       const category = String(row.category || "").toUpperCase();
+      if ((type === "REFUND" || category === "BLOCKED_REFUND" || category === "MISSING_REFUND") && s4Amount !== 0) {
+        s4Amount = -Math.abs(s4Amount);
+      }
       const postedDatePst = this._formatPostedDatePst(row.postedDate);
 
       let categoryState = "None";
@@ -632,12 +1327,15 @@ sap.ui.define([
 
       return {
         ...row,
+        s4Amount,
         transactionType: type,
         transactionStatus: statusFormatted,
         transactionStatusKey: statusNorm,
         status: statusFormatted,
         finEventGroup: row.finEventGroup || "",
         settlement: row.settlement || "",
+        s4Document: row.s4Document || "",
+        s4PaymentDocument: row.s4PaymentDocument || "",
         s4DocumentDate: row.s4DocumentDate || "",
         postedDatePst,
         postedDate: postedDatePst || row.postedDate || "",
@@ -758,6 +1456,9 @@ sap.ui.define([
         case "s4Document":
           model.setProperty("/colFilter_s4Document", "");
           break;
+        case "s4PaymentDocument":
+          model.setProperty("/colFilter_s4PaymentDocument", "");
+          break;
         case "s4DocumentDate":
           model.setProperty("/colFilter_s4DocumentDate", "");
           const df = this.byId("colFilter_s4DocumentDate");
@@ -787,6 +1488,7 @@ sap.ui.define([
       const colAmzAmount = (model.getProperty("/colFilter_amazonAmount") || "").trim();
       const colS4Amount = (model.getProperty("/colFilter_s4Amount") || "").trim();
       const colS4Doc = (model.getProperty("/colFilter_s4Document") || "").trim().toLowerCase();
+      const colS4PaymentDoc = (model.getProperty("/colFilter_s4PaymentDocument") || "").trim().toLowerCase();
       const colS4DocDate = (model.getProperty("/colFilter_s4DocumentDate") || "").trim().toLowerCase();
       const colStatus = model.getProperty("/colFilter_status") || "ALL";
       const query = (model.getProperty("/searchQuery") || "").trim().toLowerCase();
@@ -917,6 +1619,13 @@ sap.ui.define([
         );
       }
 
+      // 7a. Column SAP Payment Document filter
+      if (colS4PaymentDoc) {
+        visible = visible.filter((row) =>
+          String(row.s4PaymentDocument || "").toLowerCase().includes(colS4PaymentDoc)
+        );
+      }
+
       // 7b. Column SAP Document Date filter
       if (colS4DocDate) {
         visible = visible.filter((row) => {
@@ -961,6 +1670,7 @@ sap.ui.define([
             String(row.settlement || "").toLowerCase().includes(query) ||
             String(row.settlementId || "").toLowerCase().includes(query) ||
             String(row.s4Document || "").toLowerCase().includes(query) ||
+            String(row.s4PaymentDocument || "").toLowerCase().includes(query) ||
             String(row.s4DocumentDate || "").toLowerCase().includes(query) ||
             String(row.categoryLabel || "").toLowerCase().includes(query) ||
             String(row.category || "").toLowerCase().includes(query) ||
@@ -1013,6 +1723,7 @@ sap.ui.define([
       const hasAmzAmountFilter = !!colAmzAmount;
       const hasS4AmountFilter = !!colS4Amount;
       const hasS4DocFilter = !!colS4Doc;
+      const hasS4PaymentDocFilter = !!colS4PaymentDoc;
       const hasS4DocDateFilter = !!colS4DocDate;
       const hasStatusFilter = colStatus !== "ALL";
       const hasQueryFilter = !!query;
@@ -1028,6 +1739,7 @@ sap.ui.define([
       if (hasAmzAmountFilter) colFilterCount++;
       if (hasS4AmountFilter) colFilterCount++;
       if (hasS4DocFilter) colFilterCount++;
+      if (hasS4PaymentDocFilter) colFilterCount++;
       if (hasS4DocDateFilter) colFilterCount++;
       if (hasStatusFilter) colFilterCount++;
 
@@ -1095,6 +1807,9 @@ sap.ui.define([
       if (hasS4DocFilter) {
         activeChips.push({ filterKey: "s4Document", label: `SAP SD Doc: ${colS4Doc}` });
       }
+      if (hasS4PaymentDocFilter) {
+        activeChips.push({ filterKey: "s4PaymentDocument", label: `SAP Pay Doc: ${colS4PaymentDoc}` });
+      }
       if (hasS4DocDateFilter) {
         activeChips.push({ filterKey: "s4DocumentDate", label: `SAP Doc Date: ${colS4DocDate}` });
       }
@@ -1142,19 +1857,24 @@ sap.ui.define([
         });
       }
 
-      // 12. Calculate Subtotal Amounts for visible rows
+      // 12. Calculate Subtotal Amounts for visible rows (only include Shipment and Refund transaction types)
       let subtotalAmz = 0;
       let subtotalS4 = 0;
       let totalDiff = 0;
       visible.forEach((r) => {
+        const type = String(r.transactionType || r.type || "").trim().toUpperCase();
+        if (type !== "SHIPMENT" && type !== "REFUND") {
+          return;
+        }
+
         const amz = Number(r.amazonAmount) || 0;
         const s4 = Number(r.s4Amount) || 0;
         subtotalAmz += amz;
         subtotalS4 += s4;
 
-        const isRefund = String(r.transactionType || "").toUpperCase() === "REFUND";
-        // For refunds: Amazon amount is negative in the feed while S/4 is positive, so addition nets them out
-        const rowDiff = isRefund ? (amz + s4) : (amz - s4);
+        // Since credit memo (refund) amounts for both Amazon and SAP are inverted (negative),
+        // row difference is simply amz - s4 across all transaction types.
+        const rowDiff = amz - s4;
         totalDiff += rowDiff;
       });
 
@@ -1205,14 +1925,15 @@ sap.ui.define([
         transactionType: "Type",
         accountType: "Acct Type",
         orderId: "Order ID",
-        documentId: "Amz Document",
+        documentId: "Amz Doc",
         postedDate: "Posted Date (PST)",
         finEventGroup: "Fin Event Group",
         settlement: "Settlement",
         amazonAmount: "Amz Amt",
         s4Amount: "SAP Amt",
-        s4Document: "SAP SD Document",
-        s4DocumentDate: "SAP Document Date",
+        s4Document: "SAP SD Doc",
+        s4PaymentDocument: "SAP Pay Doc",
+        s4DocumentDate: "SAP Doc Date",
         transactionStatus: "Status"
       };
       MessageToast.show(
@@ -1233,6 +1954,7 @@ sap.ui.define([
         "amazonAmount",
         "s4Amount",
         "s4Document",
+        "s4PaymentDocument",
         "s4DocumentDate",
         "transactionStatus"
       ];
@@ -1259,6 +1981,7 @@ sap.ui.define([
     onSortAmazonAmount() { this.onSort("amazonAmount"); },
     onSortS4Amount() { this.onSort("s4Amount"); },
     onSortS4Document() { this.onSort("s4Document"); },
+    onSortS4PaymentDocument() { this.onSort("s4PaymentDocument"); },
     onSortS4DocumentDate() { this.onSort("s4DocumentDate"); },
     onSortStatus() { this.onSort("transactionStatus"); },
 
@@ -1327,6 +2050,7 @@ sap.ui.define([
       model.setProperty("/colFilter_amazonAmount", "");
       model.setProperty("/colFilter_s4Amount", "");
       model.setProperty("/colFilter_s4Document", "");
+      model.setProperty("/colFilter_s4PaymentDocument", "");
       model.setProperty("/colFilter_s4DocumentDate", "");
       const dateFilter = this.byId("colFilter_s4DocumentDate");
       if (dateFilter && typeof dateFilter.setValue === "function") {
@@ -1365,6 +2089,7 @@ sap.ui.define([
         "SAP Amt": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
         "Currency": row.currency || "USD",
         "SAP SD Document": row.s4Document || "",
+        "SAP Payment Document": row.s4PaymentDocument || "",
         "SAP Document Date": row.s4DocumentDate || "",
         "Status": row.transactionStatus || "",
         "Posted Date (PST)": this._formatPostedDatePst(row.postedDate),
@@ -1425,24 +2150,34 @@ sap.ui.define([
       const calendarDate = this._toIsoDate(kpi?.getProperty("/calendarDate"));
       const fileName = `Amazon_S4_Exceptions_${calendarDate}.xlsx`;
 
-      const exItems = rawRows.map((row) => ({
-        "Category": row.categoryLabel || row.category || "",
-        "Category Code": row.category || "",
-        "Type": row.transactionType || "",
-        "Acct Type": row.accountType || "",
-        "Order ID": row.orderId || "",
-        "Amz Document": row.documentId || "",
-        "Fin Event Group": row.finEventGroup || "",
-        "Settlement": row.settlement || "",
-        "Amz Amt": row.amazonAmount !== null && row.amazonAmount !== undefined ? Number(row.amazonAmount) : null,
-        "SAP Amt": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
-        "Currency": row.currency || "USD",
-        "SAP SD Document": row.s4Document || "",
-        "SAP Document Date": row.s4DocumentDate || "",
-        "Status": row.transactionStatus || "",
-        "Posted Date (PST)": this._formatPostedDatePst(row.postedDate),
-        "Transaction ID": row.transactionId || ""
-      }));
+      const columnsMap = this._tablePersoModel?.getProperty("/columnsMap");
+      const exItems = rawRows.map((row) => {
+        const item = {};
+        if (!columnsMap || columnsMap.colReportCategory?.visible !== false) {
+          item["Category"] = row.categoryLabel || row.category || "";
+          item["Category Code"] = row.category || "";
+        }
+        if (!columnsMap || columnsMap.colReportType?.visible !== false) item["Type"] = row.transactionType || "";
+        if (!columnsMap || columnsMap.colReportAccountType?.visible !== false) item["Acct Type"] = row.accountType || "";
+        if (!columnsMap || columnsMap.colReportOrderId?.visible !== false) item["Order ID"] = row.orderId || "";
+        if (!columnsMap || columnsMap.colReportDocumentId?.visible !== false) item["Amz Doc"] = row.documentId || "";
+        if (!columnsMap || columnsMap.colReportFinEventGroup?.visible !== false) item["Fin Event Group"] = row.finEventGroup || "";
+        if (!columnsMap || columnsMap.colReportSettlement?.visible !== false) item["Settlement"] = row.settlement || "";
+        if (!columnsMap || columnsMap.colReportAmazonAmount?.visible !== false) {
+          item["Amz Amt"] = row.amazonAmount !== null && row.amazonAmount !== undefined ? Number(row.amazonAmount) : null;
+        }
+        if (!columnsMap || columnsMap.colReportS4Amount?.visible !== false) {
+          item["SAP Amt"] = row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null;
+        }
+        item["Currency"] = row.currency || "USD";
+        if (!columnsMap || columnsMap.colReportS4Document?.visible !== false) item["SAP SD Doc"] = row.s4Document || "";
+        if (!columnsMap || columnsMap.colReportS4PaymentDocument?.visible !== false) item["SAP Pay Doc"] = row.s4PaymentDocument || "";
+        if (!columnsMap || columnsMap.colReportS4DocumentDate?.visible !== false) item["SAP Doc Date"] = row.s4DocumentDate || "";
+        if (!columnsMap || columnsMap.colReportStatus?.visible !== false) item["Status"] = row.transactionStatus || "";
+        if (!columnsMap || columnsMap.colReportPostedDate?.visible !== false) item["Posted Date (PST)"] = this._formatPostedDatePst(row.postedDate);
+        item["Transaction ID"] = row.transactionId || "";
+        return item;
+      });
 
       try {
         const XLSX = await this._loadXlsx();
@@ -1484,6 +2219,7 @@ sap.ui.define([
         "SAP Amt": row.s4Amount !== null && row.s4Amount !== undefined ? Number(row.s4Amount) : null,
         "Currency": row.currency || "USD",
         "SAP SD Document": row.s4Document || "",
+        "SAP Payment Document": row.s4PaymentDocument || "",
         "SAP Document Date": row.s4DocumentDate || "",
         "Status": row.transactionStatus || "",
         "Posted Date (PST)": this._formatPostedDatePst(row.postedDate),
@@ -1583,6 +2319,7 @@ sap.ui.define([
           finEventGroup: e.FinEVENTGroup || e["FinEVENTGroup"] || "",
           settlement: e.Settlement || e["Settlement"] || "",
           s4Document: e["SAP SD Document"] !== undefined ? e["SAP SD Document"] : e["S/4 Document"],
+          s4PaymentDocument: e["SAP Payment Document"] || e.s4PaymentDocument || "",
           s4DocumentDate: e["SAP Document Date"] || "",
           status: e.Status,
           postedDate: e["Posted Date (PST)"] || e.postedDate || "",
@@ -2026,6 +2763,7 @@ sap.ui.define([
         { label: "Fin Event Group", property: "finEventGroup", type: EdmType.String, width: 20 },
         { label: "Settlement", property: "settlement", type: EdmType.String, width: 18 },
         { label: "SAP SD Document", property: "s4Document", type: EdmType.String, width: 16 },
+        { label: "SAP Payment Document", property: "s4PaymentDocument", type: EdmType.String, width: 18 },
         { label: "SAP Document Date", property: "s4DocumentDate", type: EdmType.String, width: 18 },
         { label: "Status", property: "status", type: EdmType.String, width: 12 },
         { label: "Posted Date (PST)", property: "postedDate", type: EdmType.String, width: 22 },
@@ -2062,6 +2800,7 @@ sap.ui.define([
         { label: "SAP amt", property: "s4Amount", type: EdmType.Number, scale: 2, width: 14 },
         { label: "Currency", property: "currency", type: EdmType.String, width: 10 },
         { label: "SAP SD document", property: "s4Document", type: EdmType.String, width: 16 },
+        { label: "SAP Payment Document", property: "s4PaymentDocument", type: EdmType.String, width: 18 },
         { label: "SAP Document Date", property: "s4DocumentDate", type: EdmType.String, width: 18 },
         { label: "Status", property: "transactionStatus", type: EdmType.String, width: 12 },
         { label: "Posted date (PST)", property: "postedDate", type: EdmType.String, width: 24 },
@@ -2137,6 +2876,82 @@ sap.ui.define([
         } else if (categoryLabel) {
           MessageToast.show(`Filtered: ${categoryLabel}`);
         }
+      }
+    },
+
+    // Live System Order ID search handlers
+    async onFetchLiveOrderByOrderId(event) {
+      const exceptionsModel = this.getView().getModel("exceptions");
+      if (!exceptionsModel) {
+        return;
+      }
+      const queryParam = event && typeof event.getParameter === "function" ? event.getParameter("query") : null;
+      const rawInput = (queryParam !== null && queryParam !== undefined ? queryParam : exceptionsModel.getProperty("/liveOrderIdQuery") || "").trim();
+
+      const isClearPressed = event && typeof event.getParameter === "function" && !!event.getParameter("clearButtonPressed");
+
+      const idList = rawInput
+        ? Array.from(new Set(rawInput.split(/[,\s;]+/).map((s) => s.trim()).filter(Boolean)))
+        : [];
+      const normalizedOrderId = idList.join(",");
+
+      if (!normalizedOrderId) {
+        exceptionsModel.setProperty("/liveOrderIdQuery", "");
+        if (!isClearPressed) {
+          MessageToast.show("Please enter Amazon Order ID(s) to fetch live records.");
+        }
+        return;
+      }
+
+      // Ensure Report tab is active
+      const tabBar = this.byId("dashboardTabBar");
+      if (tabBar && tabBar.getSelectedKey() !== "exceptions") {
+        tabBar.setSelectedKey("exceptions");
+      }
+
+      exceptionsModel.setProperty("/busy", true);
+      exceptionsModel.setProperty("/error", "");
+      exceptionsModel.setProperty("/liveOrderIdQuery", normalizedOrderId);
+
+      const cleanOrderId = normalizedOrderId.replace(/'/g, "''");
+      const params = `(orderId='${cleanOrderId}',marketplaceId='${MARKETPLACE_ID}',timezone='${TIMEZONE}')`;
+      const url = `${EXCEPTIONS_PATH}${params}`;
+
+      try {
+        const response = await fetch(url, {
+          method: "GET",
+          headers: this._kpiHeaders(),
+          credentials: "same-origin"
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          exceptionsModel.setProperty("/isLiveOrderActive", true);
+          exceptionsModel.setProperty("/activeLiveOrderId", normalizedOrderId);
+          const activeLabel = idList.length > 1
+            ? `Live Orders (${idList.length}): ${normalizedOrderId}`
+            : `Live Order: ${normalizedOrderId}`;
+          this._applyExceptionsData(exceptionsModel, data, activeLabel);
+
+          const count = (data.items || []).length;
+          const orderTargetDesc = idList.length > 1 ? `${idList.length} Order IDs` : `Order ID ${normalizedOrderId}`;
+          if (count > 0) {
+            MessageToast.show(`Found ${count} live record${count > 1 ? "s" : ""} for ${orderTargetDesc}`);
+          } else {
+            MessageToast.show(`No live transactions found for ${orderTargetDesc}`);
+          }
+        } else {
+          const errText = await response.text();
+          const errMsg = this._extractError(errText, response.status);
+          MessageBox.error(`Failed to fetch live order: ${errMsg}`, { title: "Live Query Error" });
+          exceptionsModel.setProperty("/error", errMsg);
+        }
+      } catch (err) {
+        const msg = err?.message || "Failed to query live systems.";
+        MessageBox.error(msg, { title: "Network Error" });
+        exceptionsModel.setProperty("/error", msg);
+      } finally {
+        exceptionsModel.setProperty("/busy", false);
       }
     },
 
@@ -2445,6 +3260,334 @@ sap.ui.define([
         );
       } catch {
         return body?.slice(0, 180) || `HTTP ${status}`;
+      }
+    },
+
+    /* =========================================================================
+     * TABLE PERSONALIZATION & COLUMN ADJUSTMENT
+     * ========================================================================= */
+
+    _initTablePersoModel() {
+      let saved = null;
+      try {
+        const stored = localStorage.getItem("amz_report_table_perso_v1");
+        if (stored) {
+          saved = JSON.parse(stored);
+        }
+      } catch (e) {
+        // Ignore localStorage errors
+      }
+
+      const columns = DEFAULT_TABLE_COLUMNS.map((col) => {
+        const savedCol = saved?.columns?.find((s) => s.key === col.key);
+        return {
+          ...col,
+          visible: savedCol && typeof savedCol.visible === "boolean" ? savedCol.visible : col.visible,
+          width: savedCol && savedCol.width ? savedCol.width : col.defaultWidth,
+          matchesSearch: true
+        };
+      });
+
+      const columnsMap = {};
+      columns.forEach((c) => {
+        columnsMap[c.key] = { visible: c.visible, width: c.width };
+      });
+
+      const visibleCount = columns.filter((c) => c.visible).length;
+
+      this._tablePersoModel = new JSONModel({
+        columns,
+        columnsMap,
+        columnSearchTerm: "",
+        visibleColumnCount: visibleCount,
+        totalColumnCount: columns.length
+      });
+
+      this.getView().setModel(this._tablePersoModel, "tablePerso");
+    },
+
+    async onOpenColumnPersonalizationDialog() {
+      const oView = this.getView();
+      if (!this._tablePersoModel) {
+        this._initTablePersoModel();
+      }
+      if (!this._pPersoDialog) {
+        this._pPersoDialog = Fragment.load({
+          id: oView.getId(),
+          name: "amz.dashboard.view.ColumnPersonalizationDialog",
+          controller: this
+        }).then((oDialog) => {
+          oView.addDependent(oDialog);
+          return oDialog;
+        }).catch((err) => {
+          this._pPersoDialog = null;
+          throw err;
+        });
+      }
+
+      // Clone current state for cancel rollback
+      const currentCols = this._tablePersoModel.getProperty("/columns") || [];
+      this._persoBackupState = currentCols.map((c) => ({ ...c }));
+
+      this._tablePersoModel.setProperty("/columnSearchTerm", "");
+      this._filterPersonalizationColumns("");
+
+      const oDialog = await this._pPersoDialog;
+      oDialog.open();
+    },
+
+    onPersoTabSelect(oEvent) {
+      // Handles IconTabBar tab selection if needed
+    },
+
+    onCancelColumnPersonalization() {
+      if (this._persoBackupState) {
+        const columns = this._persoBackupState.map((c) => ({ ...c }));
+        const columnsMap = {};
+        columns.forEach((c) => {
+          columnsMap[c.key] = { visible: c.visible, width: c.width };
+        });
+        const visibleCount = columns.filter((c) => c.visible).length;
+        this._tablePersoModel.setProperty("/columns", columns);
+        this._tablePersoModel.setProperty("/columnsMap", columnsMap);
+        this._tablePersoModel.setProperty("/visibleColumnCount", visibleCount);
+      }
+      this.byId("columnPersonalizationDialog")?.close();
+    },
+
+    onConfirmColumnPersonalization() {
+      this._syncPersoColumnsMap();
+      this._saveTablePersoSettings();
+      MessageToast.show("Table settings saved.");
+      this.byId("columnPersonalizationDialog")?.close();
+    },
+
+    onResetColumnPersonalization() {
+      const columns = DEFAULT_TABLE_COLUMNS.map((col) => ({
+        ...col,
+        matchesSearch: true
+      }));
+      const columnsMap = {};
+      columns.forEach((c) => {
+        columnsMap[c.key] = { visible: c.visible, width: c.width };
+      });
+      this._tablePersoModel.setProperty("/columns", columns);
+      this._tablePersoModel.setProperty("/columnsMap", columnsMap);
+      this._tablePersoModel.setProperty("/visibleColumnCount", columns.length);
+      try {
+        localStorage.removeItem("amz_report_table_perso_v1");
+      } catch (e) {}
+      MessageToast.show("Table settings reset to default.");
+      this.byId("columnPersonalizationDialog")?.close();
+    },
+
+    onSearchPersonalizationColumns(event) {
+      const term = (event.getParameter("newValue") || "").trim().toLowerCase();
+      this._filterPersonalizationColumns(term);
+    },
+
+    _filterPersonalizationColumns(term) {
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      columns.forEach((col) => {
+        col.matchesSearch = !term || col.label.toLowerCase().includes(term);
+      });
+      this._tablePersoModel.setProperty("/columns", columns);
+    },
+
+    onSelectAllColumns() {
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      columns.forEach((col) => {
+        col.visible = true;
+      });
+      this._syncPersoColumnsMap();
+    },
+
+    onDeselectAllColumns() {
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      columns.forEach((col) => {
+        // Keep Order ID visible so table is never completely empty
+        col.visible = col.key === "colReportOrderId";
+      });
+      this._syncPersoColumnsMap();
+      MessageToast.show("Order ID retained as minimum visible column.");
+    },
+
+    onResetColumnsToDefault() {
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      columns.forEach((col) => {
+        col.visible = true;
+      });
+      this._syncPersoColumnsMap();
+    },
+
+    onColumnVisibilityChange() {
+      this._syncPersoColumnsMap();
+    },
+
+    onToggleSingleColumnVisibility(event) {
+      const key = event.getSource()?.data("columnKey");
+      if (!key) return;
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      const col = columns.find((c) => c.key === key);
+      if (col) {
+        col.visible = !col.visible;
+        this._syncPersoColumnsMap();
+      }
+    },
+
+    _syncPersoColumnsMap() {
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      const columnsMap = {};
+      columns.forEach((c) => {
+        columnsMap[c.key] = { visible: c.visible, width: c.width };
+      });
+      const visibleCount = columns.filter((c) => c.visible).length;
+      this._tablePersoModel.setProperty("/columns", columns);
+      this._tablePersoModel.setProperty("/columnsMap", columnsMap);
+      this._tablePersoModel.setProperty("/visibleColumnCount", visibleCount);
+    },
+
+    _saveTablePersoSettings() {
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      const payload = {
+        columns: columns.map((c) => ({
+          key: c.key,
+          visible: c.visible,
+          width: c.width
+        }))
+      };
+      try {
+        localStorage.setItem("amz_report_table_perso_v1", JSON.stringify(payload));
+      } catch (e) {}
+    },
+
+    onApplyDefaultWidths() {
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      columns.forEach((col) => {
+        col.width = col.defaultWidth;
+      });
+      this._syncPersoColumnsMap();
+      MessageToast.show("Default balanced column widths applied (100%).");
+    },
+
+    onApplyCompactWidths() {
+      const COMPACT_MAP = {
+        colReportCategory: "6%",
+        colReportType: "4.5%",
+        colReportAccountType: "5.5%",
+        colReportOrderId: "8%",
+        colReportDocumentId: "6.5%",
+        colReportPostedDate: "7%",
+        colReportFinEventGroup: "8.5%",
+        colReportSettlement: "8%",
+        colReportAmazonAmount: "5%",
+        colReportS4Amount: "5%",
+        colReportS4Document: "6%",
+        colReportS4PaymentDocument: "6%",
+        colReportS4DocumentDate: "6%",
+        colReportStatus: "5%"
+      };
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      columns.forEach((col) => {
+        if (COMPACT_MAP[col.key]) {
+          col.width = COMPACT_MAP[col.key];
+        }
+      });
+      this._syncPersoColumnsMap();
+      MessageToast.show("Compact density widths applied.");
+    },
+
+    onApplyWideWidths() {
+      const WIDE_MAP = {
+        colReportCategory: "9%",
+        colReportType: "6%",
+        colReportAccountType: "8%",
+        colReportOrderId: "11%",
+        colReportDocumentId: "9%",
+        colReportPostedDate: "10%",
+        colReportFinEventGroup: "13%",
+        colReportSettlement: "12%",
+        colReportAmazonAmount: "7%",
+        colReportS4Amount: "7%",
+        colReportS4Document: "9%",
+        colReportS4PaymentDocument: "9%",
+        colReportS4DocumentDate: "8%",
+        colReportStatus: "7%"
+      };
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      columns.forEach((col) => {
+        if (WIDE_MAP[col.key]) {
+          col.width = WIDE_MAP[col.key];
+        }
+      });
+      this._syncPersoColumnsMap();
+      MessageToast.show("Wide spacious widths applied.");
+    },
+
+    onRebalanceVisibleWidths() {
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      const visibleCols = columns.filter((c) => c.visible);
+      if (!visibleCols.length) return;
+
+      const numDefaults = visibleCols.map((c) => {
+        const parsed = parseFloat(c.defaultWidth);
+        return isNaN(parsed) ? 10 : parsed;
+      });
+      const sum = numDefaults.reduce((acc, v) => acc + v, 0) || 1;
+
+      let runningSum = 0;
+      visibleCols.forEach((col, idx) => {
+        if (idx === visibleCols.length - 1) {
+          const lastWidth = Math.max(1, +(100 - runningSum).toFixed(1));
+          col.width = `${lastWidth}%`;
+        } else {
+          const scaled = +((numDefaults[idx] / sum) * 100).toFixed(1);
+          col.width = `${scaled}%`;
+          runningSum += scaled;
+        }
+      });
+      this._syncPersoColumnsMap();
+      MessageToast.show("Visible columns proportionally scaled to 100%.");
+    },
+
+    onCustomColumnWidthChange(event) {
+      const key = event.getSource()?.data("columnKey");
+      let val = (event.getParameter("value") || "").trim();
+      if (!key || !val) return;
+      if (!val.endsWith("%") && !val.endsWith("rem") && !val.endsWith("px")) {
+        val = `${val}%`;
+      }
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      const col = columns.find((c) => c.key === key);
+      if (col) {
+        col.width = val;
+        this._syncPersoColumnsMap();
+      }
+    },
+
+    onResetSingleColumnWidth(event) {
+      const key = event.getSource()?.data("columnKey");
+      if (!key) return;
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      const col = columns.find((c) => c.key === key);
+      if (col) {
+        col.width = col.defaultWidth;
+        this._syncPersoColumnsMap();
+        MessageToast.show(`Reset width for ${col.label}.`);
+      }
+    },
+
+    onColumnResize(event) {
+      const oColumn = event.getParameter("column");
+      const sWidth = event.getParameter("width");
+      if (!oColumn || !sWidth) return;
+      const sColId = oColumn.getId();
+      const columns = this._tablePersoModel.getProperty("/columns") || [];
+      const col = columns.find((c) => sColId.endsWith(c.key));
+      if (col) {
+        col.width = sWidth;
+        this._tablePersoModel.setProperty(`/columnsMap/${col.key}/width`, sWidth);
+        this._saveTablePersoSettings();
       }
     }
   });

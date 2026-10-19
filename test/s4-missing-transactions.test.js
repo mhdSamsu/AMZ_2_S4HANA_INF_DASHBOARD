@@ -28,10 +28,11 @@ import {
   splitEntityPath,
   assertTrustAllAllowed
 } from '../srv/lib/s4/s4-http.js';
-import { S4SalesOrderApi } from '../srv/lib/s4/s4-sales-order-api.js';
+import { S4SalesOrderApi, resetSalesOrderCache } from '../srv/lib/s4/s4-sales-order-api.js';
 import {
   buildRefundLookupFilter,
-  S4CreditMemoApi
+  S4CreditMemoApi,
+  resetCreditMemoCache
 } from '../srv/lib/s4/s4-credit-memo-api.js';
 import {
   extractRelatedIdentifier,
@@ -506,6 +507,54 @@ describe('S4SalesOrderApi', () => {
       overallSDProcessStatus: ''
     });
   });
+
+  it('serves repeated findByCustomerReferences queries from cache without re-invoking $batch', async () => {
+    resetSalesOrderCache();
+    let batchCalls = 0;
+    const api = new S4SalesOrderApi(
+      {
+        destinationName: 'S4HANA_SALES',
+        salesOrderPath: '/sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder',
+        shipmentCustomerRefField: 'PurchaseOrderByCustomer',
+        filterBatchSize: 10,
+        batchMaxRequests: 50
+      },
+      {
+        httpBatch: async (opts) => {
+          batchCalls += 1;
+          return opts.queries.map(() => ({
+            d: {
+              results: [
+                {
+                  SalesOrder: '5000001',
+                  PurchaseOrderByCustomer: 'ref-cached-1',
+                  TotalNetAmount: '150.00',
+                  TransactionCurrency: 'USD'
+                }
+              ]
+            }
+          }));
+        }
+      }
+    );
+
+    const rows1 = await api.findByCustomerReferences(['ref-cached-1']);
+    assert.equal(batchCalls, 1);
+    assert.equal(rows1.length, 1);
+    assert.equal(rows1[0].salesOrder, '5000001');
+
+    // Repeated call should hit in-memory SO_CACHE
+    const rows2 = await api.findByCustomerReferences(['ref-cached-1']);
+    assert.equal(batchCalls, 1);
+    assert.equal(rows2.length, 1);
+    assert.equal(rows2[0].salesOrder, '5000001');
+
+    // After reset, it re-fetches
+    resetSalesOrderCache();
+    const rows3 = await api.findByCustomerReferences(['ref-cached-1']);
+    assert.equal(batchCalls, 2);
+    assert.equal(rows3.length, 1);
+  });
 });
 
 describe('S4CreditMemoApi', () => {
@@ -570,6 +619,54 @@ describe('S4CreditMemoApi', () => {
       filter,
       "PurchaseOrderByCustomer eq 'amzn1.refund.xyz' or PurchaseOrderByCustomer eq 'amzn1.refund.abc'"
     );
+  });
+
+  it('serves repeated findByCustomerReferences queries from cache without re-invoking $batch', async () => {
+    resetCreditMemoCache();
+    let batchCalls = 0;
+    const api = new S4CreditMemoApi(
+      {
+        destinationName: 'S4HANA_SALES',
+        creditMemoPath: '/sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV/A_CreditMemoRequest',
+        refundCustomerRefField: 'PurchaseOrderByCustomer',
+        filterBatchSize: 10,
+        batchMaxRequests: 50
+      },
+      {
+        httpBatch: async (opts) => {
+          batchCalls += 1;
+          return opts.queries.map(() => ({
+            d: {
+              results: [
+                {
+                  CreditMemoRequest: '6000001',
+                  PurchaseOrderByCustomer: 'amzn-refund-cached-1',
+                  TotalNetAmount: '50.00',
+                  TransactionCurrency: 'USD'
+                }
+              ]
+            }
+          }));
+        }
+      }
+    );
+
+    const rows1 = await api.findByCustomerReferences(['amzn-refund-cached-1']);
+    assert.equal(batchCalls, 1);
+    assert.equal(rows1.length, 1);
+    assert.equal(rows1[0].creditMemoRequest, '6000001');
+
+    // Repeated call should hit in-memory CM_CACHE
+    const rows2 = await api.findByCustomerReferences(['amzn-refund-cached-1']);
+    assert.equal(batchCalls, 1);
+    assert.equal(rows2.length, 1);
+    assert.equal(rows2[0].creditMemoRequest, '6000001');
+
+    // After reset, it re-fetches
+    resetCreditMemoCache();
+    const rows3 = await api.findByCustomerReferences(['amzn-refund-cached-1']);
+    assert.equal(batchCalls, 2);
+    assert.equal(rows3.length, 1);
   });
 });
 

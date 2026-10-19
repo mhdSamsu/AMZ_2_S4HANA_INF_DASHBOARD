@@ -30,7 +30,7 @@ import { OrdersReportApi } from '../amazon/orders-report-api.js';
 import { AddressResolver } from '../address/address-resolver.js';
 import { S4SalesOrderApi } from '../s4/s4-sales-order-api.js';
 import { S4CreditMemoApi } from '../s4/s4-credit-memo-api.js';
-import { S4PaymentPostingApi } from '../s4/s4-payment-posting-api.js';
+import { S4PaymentPostingApi, paymentLookupKey } from '../s4/s4-payment-posting-api.js';
 import {
   validateListTransactionsParams,
   validateListFinancialEventGroupsParams,
@@ -176,6 +176,7 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
     financesApi,
     s4SalesOrderApi,
     s4CreditMemoApi,
+    s4PaymentPostingApi,
     timezone: configuredTimezone
   } = await getServices();
 
@@ -190,68 +191,190 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
   const marketplaceId =
     String(rawParams?.marketplaceId || '').trim() || DEFAULT_MARKETPLACE_ID;
 
+  const rawOrderIdInput = String(rawParams?.orderId || rawParams?.relatedIdentifierValue || '').trim();
+  const orderIds = rawOrderIdInput
+    ? Array.from(
+        new Set(
+          rawOrderIdInput
+            .split(/[,\s;]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
+  const isMultiOrder = orderIds.length > 1;
+  const isSingleOrder = orderIds.length === 1;
+  const hasOrderFilter = orderIds.length > 0;
+  const primaryOrderId = hasOrderFilter ? orderIds.join(',') : '';
+
   let postedAfter = rawParams?.postedAfter;
   let postedBefore = rawParams?.postedBefore;
   let calendarDate = String(rawParams?.calendarDate || '').trim().slice(0, 10);
 
-  if (!postedAfter) {
-    if (!calendarDate) {
-      const nowParts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: timeZone || 'UTC',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).formatToParts(new Date());
-      const byType = Object.fromEntries(nowParts.map((p) => [p.type, p.value]));
-      calendarDate = `${byType.year}-${byType.month}-${byType.day}`;
+  if (!hasOrderFilter) {
+    if (!postedAfter) {
+      if (!calendarDate) {
+        const nowParts = new Intl.DateTimeFormat('en-CA', {
+          timeZone: timeZone || 'UTC',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).formatToParts(new Date());
+        const byType = Object.fromEntries(nowParts.map((p) => [p.type, p.value]));
+        calendarDate = `${byType.year}-${byType.month}-${byType.day}`;
+      }
+      const range = calendarDayRange(calendarDate, timeZone);
+      postedAfter = range.postedAfter.toISOString();
+      postedBefore = range.postedBefore.toISOString();
+      calendarDate = range.calendarDate;
+    } else if (!calendarDate) {
+      calendarDate = String(postedAfter).slice(0, 10);
     }
-    const range = calendarDayRange(calendarDate, timeZone);
-    postedAfter = range.postedAfter.toISOString();
-    postedBefore = range.postedBefore.toISOString();
-    calendarDate = range.calendarDate;
-  } else if (!calendarDate) {
-    calendarDate = String(postedAfter).slice(0, 10);
+
+    const clamped = clampPostedRangeToAmazon(postedAfter, postedBefore);
+    postedAfter = clamped.postedAfter;
+    postedBefore = clamped.postedBefore;
+  } else if (postedAfter) {
+    const clamped = clampPostedRangeToAmazon(postedAfter, postedBefore);
+    postedAfter = clamped.postedAfter;
+    postedBefore = clamped.postedBefore;
   }
-
-  const clamped = clampPostedRangeToAmazon(postedAfter, postedBefore);
-  postedAfter = clamped.postedAfter;
-  postedBefore = clamped.postedBefore;
-
-  const params = validateListTransactionsParams(
-    {
-      postedAfter,
-      postedBefore,
-      marketplaceId,
-      transactionTypes: rawParams?.transactionTypes || 'Shipment,Refund',
-      timezone: timeZone
-    },
-    { timeZone }
-  );
 
   const processStart = formatTimestamp(processStartMs, timeZone);
   let stepStartMs = Date.now();
   const keepTransaction = createTransactionKeepFilter({
-    transactionTypes: params.transactionTypes,
-    accountType: params.accountType
+    transactionTypes: rawParams?.transactionTypes || 'Shipment,Refund',
+    accountType: rawParams?.accountType
   });
-  const { transactions, financesTransactionsSeen } = await financesApi.listAllTransactions(
-    params,
-    { keepTransaction }
-  );
+
+  let transactions = [];
+  let financesTransactionsSeen = 0;
+  let params = null;
+
+  if (isMultiOrder) {
+    // Amazon SP-API transactions endpoint only accepts a single orderId per call.
+    // Query each orderId in parallel and aggregate/deduplicate results.
+    const results = await Promise.all(
+      orderIds.map(async (id) => {
+        try {
+          const idParams = validateListTransactionsParams(
+            {
+              postedAfter,
+              postedBefore,
+              marketplaceId,
+              relatedIdentifierName: 'ORDER_ID',
+              relatedIdentifierValue: id,
+              transactionTypes: rawParams?.transactionTypes || 'Shipment,Refund',
+              timezone: timeZone
+            },
+            { timeZone }
+          );
+          return await financesApi.listAllTransactions(idParams, { keepTransaction });
+        } catch (err) {
+          if (
+            err?.code === 'LWA_TOKEN_ERROR' ||
+            err?.statusCode === 401 ||
+            err?.statusCode === 403
+          ) {
+            throw err;
+          }
+          LOG.warn(`Failed pulling transactions for order ${id}`, { error: err?.message || err });
+          return { transactions: [], financesTransactionsSeen: 0 };
+        }
+      })
+    );
+
+    const seenTxKeys = new Set();
+    for (const res of results) {
+      financesTransactionsSeen += Number(res.financesTransactionsSeen || 0);
+      for (const tx of res.transactions || []) {
+        const key = tx?.transactionId || `${tx?.transactionType}_${tx?.postedDate}_${amazonTotal(tx)}`;
+        if (!seenTxKeys.has(key)) {
+          seenTxKeys.add(key);
+          transactions.push(tx);
+        }
+      }
+    }
+
+    params = {
+      postedAfter,
+      postedBefore,
+      marketplaceId,
+      timezone: timeZone,
+      transactionTypes: rawParams?.transactionTypes || 'Shipment,Refund'
+    };
+  } else {
+    params = validateListTransactionsParams(
+      {
+        postedAfter,
+        postedBefore,
+        marketplaceId,
+        relatedIdentifierName: isSingleOrder ? 'ORDER_ID' : undefined,
+        relatedIdentifierValue: isSingleOrder ? orderIds[0] : undefined,
+        transactionTypes: rawParams?.transactionTypes || 'Shipment,Refund',
+        timezone: timeZone
+      },
+      { timeZone }
+    );
+    const pullResult = await financesApi.listAllTransactions(
+      params,
+      { keepTransaction }
+    );
+    transactions = pullResult.transactions;
+    financesTransactionsSeen = pullResult.financesTransactionsSeen;
+  }
+
   logStepCompleted('Pull Transactions', stepStartMs, timeZone, {
     financesTransactions: financesTransactionsSeen,
-    transactionCount: transactions.length
+    transactionCount: transactions.length,
+    orderIdCount: orderIds.length || undefined
   });
 
   stepStartMs = Date.now();
   const workingTransactions = filterOutAlreadyReleasedDeferred(transactions);
   const shipmentRefs = collectShipmentCustomerReferences(workingTransactions);
   const refundIds = collectRefundLookupKeys(workingTransactions);
+  if (hasOrderFilter) {
+    for (const id of orderIds) {
+      shipmentRefs.push(id);
+      refundIds.push(id);
+    }
+  }
   const [salesOrders, creditMemos] = await Promise.all([
     s4SalesOrderApi.findByCustomerReferences(shipmentRefs),
     s4CreditMemoApi.findByCustomerReferences(refundIds)
   ]);
-  const items = buildAmazonS4ExceptionRows(workingTransactions, salesOrders, creditMemos, timeZone, calendarDate);
+
+  let paymentDocMap = new Map();
+  let paymentLookups = [];
+  try {
+    paymentLookups = collectReleasedPaymentLookups(
+      workingTransactions,
+      salesOrders,
+      creditMemos,
+      timeZone
+    );
+    if (paymentLookups.length > 0 && s4PaymentPostingApi) {
+      const paymentDetails = await s4PaymentPostingApi.checkLookups(paymentLookups);
+      for (const item of paymentDetails || []) {
+        if (item.posted && item.messageV2) {
+          const key = paymentLookupKey(item.allocNmbr, item.refKey3);
+          paymentDocMap.set(key, item.messageV2);
+        }
+      }
+    }
+  } catch (err) {
+    LOG.warn('Payment document lookup skipped or failed', { error: err?.message || err });
+  }
+
+  const items = buildAmazonS4ExceptionRows(
+    workingTransactions,
+    salesOrders,
+    creditMemos,
+    timeZone,
+    hasOrderFilter ? null : calendarDate,
+    paymentDocMap
+  );
   const amountMismatchCount = items.filter((r) => r.category === 'AMOUNT_MISMATCH').length;
   const missingOrderCount = items.filter((r) => r.category === 'MISSING_ORDER').length;
   const missingRefundCount = items.filter((r) => r.category === 'MISSING_REFUND').length;
@@ -264,6 +387,8 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
     s4RefundRefs: refundIds.length,
     s4SalesOrders: salesOrders.length,
     s4CreditMemos: creditMemos.length,
+    s4PaymentLookups: paymentLookups.length,
+    s4PaymentPosted: paymentDocMap.size,
     transactionCount: items.length,
     matchedCount,
     amountMismatchCount,
@@ -287,13 +412,14 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
   }
 
   const processEndMs = Date.now();
-  const kpis = aggregateExceptionKpis(workingTransactions, items);
+  const kpis = aggregateExceptionKpis(workingTransactions, items, hasOrderFilter ? null : calendarDate);
   return {
-    calendarDate,
+    orderId: hasOrderFilter ? primaryOrderId : undefined,
+    calendarDate: calendarDate || (items[0]?.s4DocumentDate || (items[0]?.postedDate ? String(items[0].postedDate).slice(0, 10) : (primaryOrderId || ''))),
     marketplaceId,
     timezone: timeZone,
-    postedAfter: formatTimestamp(params.postedAfter, timeZone),
-    postedBefore: formatTimestamp(params.postedBefore, timeZone),
+    postedAfter: params?.postedAfter ? formatTimestamp(params.postedAfter, timeZone) : '',
+    postedBefore: params?.postedBefore ? formatTimestamp(params.postedBefore, timeZone) : '',
     amountMismatchCount,
     missingOrderCount,
     missingRefundCount,
@@ -322,11 +448,29 @@ export async function listAmazonS4ExceptionKpis(rawParams, options = {}) {
     releasedShipment: result.releasedShipment,
     deferredShipment: result.deferredShipment,
     deferredReleasedShipment: result.deferredReleasedShipment,
+    sapReleasedOrders: result.sapReleasedOrders,
+    sapDeferredOrders: result.sapDeferredOrders,
+    sapDeferredReleasedOrders: result.sapDeferredReleasedOrders,
+    sapReleasedCompletedOrders: result.sapReleasedCompletedOrders,
+    sapDeferredCompletedOrders: result.sapDeferredCompletedOrders,
+    sapDeferredReleasedCompletedOrders: result.sapDeferredReleasedCompletedOrders,
+    sapReleasedOpenOrders: result.sapReleasedOpenOrders,
+    sapDeferredOpenOrders: result.sapDeferredOpenOrders,
+    sapDeferredReleasedOpenOrders: result.sapDeferredReleasedOpenOrders,
     salesOrderAmountMismatch: result.salesOrderAmountMismatch,
     missingSalesOrder: result.missingSalesOrder,
     releasedRefund: result.releasedRefund,
     deferredRefund: result.deferredRefund,
     deferredReleasedRefund: result.deferredReleasedRefund,
+    sapReleasedCreditMemos: result.sapReleasedCreditMemos,
+    sapDeferredCreditMemos: result.sapDeferredCreditMemos,
+    sapDeferredReleasedCreditMemos: result.sapDeferredReleasedCreditMemos,
+    sapReleasedCompletedCreditMemos: result.sapReleasedCompletedCreditMemos,
+    sapDeferredCompletedCreditMemos: result.sapDeferredCompletedCreditMemos,
+    sapDeferredReleasedCompletedCreditMemos: result.sapDeferredReleasedCompletedCreditMemos,
+    sapReleasedOpenCreditMemos: result.sapReleasedOpenCreditMemos,
+    sapDeferredOpenCreditMemos: result.sapDeferredOpenCreditMemos,
+    sapDeferredReleasedOpenCreditMemos: result.sapDeferredReleasedOpenCreditMemos,
     creditMemoAmountMismatch: result.creditMemoAmountMismatch,
     missingCreditMemo: result.missingCreditMemo
   };
