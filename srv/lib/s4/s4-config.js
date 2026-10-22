@@ -6,6 +6,8 @@
  */
 import { getDestination } from '@sap-cloud-sdk/connectivity';
 import { firstNonEmpty } from '../shared/first-non-empty.js';
+import { resetPaymentPostingCache } from './s4-payment-posting-api.js';
+import { resetCsrfTokenCache } from './s4-http.js';
 
 export const S4_CONFIG_CACHE_TTL_MS = 15 * 60 * 1000;
 
@@ -83,6 +85,8 @@ export async function getS4Config() {
 export function resetS4ConfigCache() {
   cached = undefined;
   cachedAtMs = 0;
+  resetPaymentPostingCache();
+  resetCsrfTokenCache();
 }
 
 /**
@@ -242,6 +246,7 @@ async function loadS4Config() {
     paymentRfcFunction: cfg('S4_PAYMENT_RFC_FUNCTION', 'ZAMAZON_DOCUMENT_POSTING'),
     paymentRfcMode: cfg('S4_PAYMENT_RFC_MODE', 'R'),
     paymentRfcBatchSize: Number(cfg('S4_PAYMENT_RFC_BATCH_SIZE', '50')),
+    paymentRfcConcurrency: Number(cfg('S4_PAYMENT_RFC_CONCURRENCY', '5')),
     paymentItemNoAcc: cfg('S4_PAYMENT_ITEMNO_ACC', '0000000001'),
     paymentRfcSoapAction: cfg('S4_PAYMENT_RFC_SOAP_ACTION', undefined)
   };

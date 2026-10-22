@@ -37,26 +37,56 @@ export const CUSTOMER_PO_TYPE =
  * @param {{
  *   soldToParty?: string,
  *   createdByUser?: string,
- *   calendarDate?: string
+ *   calendarDate?: string,
+ *   creditMemoType?: string,
+ *   customerPoType?: string
  * }} params
  */
 export async function getAmazonCreditMemoKpis(params = {}) {
   const config = await getS4Config();
-  const soldToParty = await resolveSoldToParty(params.soldToParty);
-  const createdByUser = await resolveCreatedByUser(params.createdByUser);
   const calendarDate = resolveCalendarDate(params.calendarDate);
 
-  const creditMemoType = config.creditMemoType || CREDIT_MEMO_TYPE;
-  const customerPoType = config.customerPoType || CUSTOMER_PO_TYPE;
+  const isSoldToExplicit = params.soldToParty !== undefined && params.soldToParty !== null;
+  const isSoldToRemoved = isSoldToExplicit && (String(params.soldToParty).trim() === '' || String(params.soldToParty).trim() === 'NONE' || String(params.soldToParty).trim() === '*');
+  const soldToParty = isSoldToRemoved
+    ? ''
+    : (isSoldToExplicit ? String(params.soldToParty).trim() : await resolveSoldToParty());
+
+  const isCreatedByExplicit = params.createdByUser !== undefined && params.createdByUser !== null;
+  const isCreatedByRemoved = isCreatedByExplicit && (String(params.createdByUser).trim() === '' || String(params.createdByUser).trim() === 'NONE' || String(params.createdByUser).trim() === '*');
+  const createdByUser = isCreatedByRemoved
+    ? ''
+    : (isCreatedByExplicit ? String(params.createdByUser).trim() : await resolveCreatedByUser());
+
+  const isCmTypeExplicit = params.creditMemoType !== undefined && params.creditMemoType !== null;
+  const isCmTypeRemoved = isCmTypeExplicit && (String(params.creditMemoType).trim() === '' || String(params.creditMemoType).trim() === 'NONE' || String(params.creditMemoType).trim() === '*');
+  const creditMemoType = isCmTypeRemoved
+    ? ''
+    : (isCmTypeExplicit ? String(params.creditMemoType).trim() : (config.creditMemoType || CREDIT_MEMO_TYPE));
+
+  const isPoTypeExplicit = params.customerPoType !== undefined && params.customerPoType !== null;
+  const isPoTypeRemoved = isPoTypeExplicit && (String(params.customerPoType).trim() === '' || String(params.customerPoType).trim() === 'NONE' || String(params.customerPoType).trim() === '*');
+  const customerPoType = isPoTypeRemoved
+    ? ''
+    : (isPoTypeExplicit ? String(params.customerPoType).trim() : (config.customerPoType || CUSTOMER_PO_TYPE));
 
   const dayLiteral = `datetime'${calendarDate}T00:00:00'`;
-  const baseFilter =
-    `CreditMemoRequestDate eq ${dayLiteral}` +
-    ` and CreditMemoRequestType eq '${escapeLiteral(creditMemoType)}'` +
-    ` and SoldToParty eq '${escapeLiteral(soldToParty)}'` +
-    ` and CreatedByUser eq '${escapeLiteral(createdByUser)}'` +
-    ` and CustomerPurchaseOrderType eq '${escapeLiteral(customerPoType)}'`;
+  const filterClauses = [`CreditMemoRequestDate eq ${dayLiteral}`];
 
+  if (creditMemoType) {
+    filterClauses.push(`CreditMemoRequestType eq '${escapeLiteral(creditMemoType)}'`);
+  }
+  if (soldToParty) {
+    filterClauses.push(`SoldToParty eq '${escapeLiteral(soldToParty)}'`);
+  }
+  if (createdByUser) {
+    filterClauses.push(`CreatedByUser eq '${escapeLiteral(createdByUser)}'`);
+  }
+  if (customerPoType) {
+    filterClauses.push(`CustomerPurchaseOrderType eq '${escapeLiteral(customerPoType)}'`);
+  }
+
+  const baseFilter = filterClauses.join(' and ');
   const rows = await fetchAllCreditMemoKpiRows(config, baseFilter);
   return buildAmazonCreditMemoDashboard(rows, {
     soldToParty,
@@ -81,8 +111,8 @@ export function buildAmazonCreditMemoDashboard(rows, meta, config = null) {
   const completedStatus = config?.completedProcessStatus || process.env.S4_COMPLETED_PROCESS_STATUS || COMPLETED_PROCESS_STATUS;
   const billingBlock = config?.billingBlockReason || process.env.S4_BILLING_BLOCK_REASON || BILLING_BLOCK_REASON;
   const openStatus = config?.openProcessStatus || process.env.S4_OPEN_PROCESS_STATUS || OPEN_PROCESS_STATUS;
-  const cmType = meta?.creditMemoType || config?.creditMemoType || CREDIT_MEMO_TYPE;
-  const poType = meta?.customerPoType || config?.customerPoType || CUSTOMER_PO_TYPE;
+  const cmType = meta?.creditMemoType !== undefined ? meta.creditMemoType : (config?.creditMemoType || CREDIT_MEMO_TYPE);
+  const poType = meta?.customerPoType !== undefined ? meta.customerPoType : (config?.customerPoType || CUSTOMER_PO_TYPE);
 
   for (const row of rows) {
     const amount = toNumber(row.TotalNetAmount);
@@ -121,6 +151,20 @@ export function buildAmazonCreditMemoDashboard(rows, meta, config = null) {
     openCount: open.count
   });
 
+  const filterDescParts = [`CalendarDate(CreditMemoRequestDate)='${meta.calendarDate}'`];
+  if (cmType) {
+    filterDescParts.push(`CreditMemoRequestType='${cmType}'`);
+  }
+  if (meta.createdByUser) {
+    filterDescParts.push(`CreatedByUser='${meta.createdByUser}'`);
+  }
+  if (poType) {
+    filterDescParts.push(`CustomerPurchaseOrderType='${poType}'`);
+  }
+  if (meta.soldToParty) {
+    filterDescParts.push(`SoldToParty='${meta.soldToParty}'`);
+  }
+
   return {
     allCreditMemos: roundSlice(all),
     completedCreditMemos: roundSlice(completed),
@@ -130,10 +174,7 @@ export function buildAmazonCreditMemoDashboard(rows, meta, config = null) {
     calendarDate: meta.calendarDate,
     soldToParty: meta.soldToParty,
     createdByUser: meta.createdByUser,
-    filterDescription:
-      `CalendarDate(CreditMemoRequestDate)='${meta.calendarDate}', ` +
-      `CreditMemoRequestType='${cmType}', CreatedByUser='${meta.createdByUser}', ` +
-      `CustomerPurchaseOrderType='${poType}', SoldToParty='${meta.soldToParty}'`
+    filterDescription: filterDescParts.join(', ')
   };
 }
 

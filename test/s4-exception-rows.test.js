@@ -8,6 +8,10 @@ import {
   aggregateExceptionKpis
 } from '../srv/lib/s4/s4-exception-rows.js';
 import { toDocumentDate } from '../srv/lib/s4/s4-odata-dates.js';
+import {
+  paymentLookupKey,
+  formatPaymentPostedDateKey
+} from '../srv/lib/s4/s4-payment-posting-api.js';
 
 function shipmentTx(overrides = {}) {
   return {
@@ -366,6 +370,396 @@ describe('aggregateExceptionKpis', () => {
     assert.equal(result.missingCreditMemo.totalAmount, 25);
   });
 
+  it('aggregates sapReleasedOrders, sapDeferredOrders, and sapDeferredReleasedOrders', () => {
+    const exceptionRows = [
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'RELEASED',
+        s4Document: 'SO_REL_1',
+        amazonAmount: 100,
+        s4Amount: 100,
+        currency: 'USD'
+      },
+      {
+        category: 'AMOUNT_MISMATCH',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'RELEASED',
+        s4Document: 'SO_REL_2',
+        amazonAmount: 50,
+        s4Amount: 48,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'DEFERRED',
+        s4Document: 'SO_DEF_1',
+        amazonAmount: 30,
+        s4Amount: 30,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'DEFERRED_RELEASED',
+        s4Document: 'SO_DEFREL_1',
+        amazonAmount: 20,
+        s4Amount: 20,
+        currency: 'USD'
+      },
+      {
+        category: 'MISSING_ORDER',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'RELEASED',
+        amazonAmount: 15,
+        s4Amount: 0,
+        currency: 'USD'
+      }
+    ];
+
+    const result = aggregateExceptionKpis([], exceptionRows);
+
+    assert.equal(result.sapReleasedOrders.count, 2);
+    assert.equal(result.sapReleasedOrders.totalAmount, 148);
+    assert.equal(result.sapDeferredOrders.count, 1);
+    assert.equal(result.sapDeferredOrders.totalAmount, 30);
+    assert.equal(result.sapDeferredReleasedOrders.count, 1);
+    assert.equal(result.sapDeferredReleasedOrders.totalAmount, 20);
+  });
+
+  it('tallies SAP Sales Order and Credit Memo breakdown only for matching calendarDate', () => {
+    const exceptionRows = [
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'RELEASED',
+        s4Document: 'SO_PREV',
+        s4DocumentDate: '2026-09-29',
+        amazonAmount: 558559.49,
+        s4Amount: 558559.49,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'DEFERRED',
+        s4Document: 'SO_TODAY',
+        s4DocumentDate: '2026-10-06',
+        amazonAmount: 535094.91,
+        s4Amount: 535094.91,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'REFUND',
+        transactionStatus: 'RELEASED',
+        s4Document: 'CM_PREV',
+        s4DocumentDate: '2026-09-30',
+        amazonAmount: 1200,
+        s4Amount: 1200,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'REFUND',
+        transactionStatus: 'DEFERRED',
+        s4Document: 'CM_TODAY',
+        s4DocumentDate: '2026-10-06',
+        amazonAmount: 800,
+        s4Amount: 800,
+        currency: 'USD'
+      }
+    ];
+
+    // Filtered by 2026-10-06: previous date documents are excluded
+    const filtered = aggregateExceptionKpis([], exceptionRows, '2026-10-06');
+    assert.equal(filtered.sapReleasedOrders.count, 0);
+    assert.equal(filtered.sapReleasedOrders.totalAmount, 0);
+    assert.equal(filtered.sapDeferredOrders.count, 1);
+    assert.equal(filtered.sapDeferredOrders.totalAmount, 535094.91);
+    assert.equal(filtered.sapDeferredReleasedOrders.count, 0);
+    assert.equal(filtered.sapDeferredReleasedOrders.totalAmount, 0);
+
+    // Sum of breakdown matches today's total amount
+    const totalOrderBreakdownAmount =
+      filtered.sapReleasedOrders.totalAmount +
+      filtered.sapDeferredOrders.totalAmount +
+      filtered.sapDeferredReleasedOrders.totalAmount;
+    assert.equal(totalOrderBreakdownAmount, 535094.91);
+
+    // Credit Memos: only today's document is counted
+    assert.equal(filtered.sapReleasedCreditMemos.count, 0);
+    assert.equal(filtered.sapReleasedCreditMemos.totalAmount, 0);
+    assert.equal(filtered.sapDeferredCreditMemos.count, 1);
+    assert.equal(filtered.sapDeferredCreditMemos.totalAmount, 800);
+
+    const totalCmBreakdownAmount =
+      filtered.sapReleasedCreditMemos.totalAmount +
+      filtered.sapDeferredCreditMemos.totalAmount +
+      filtered.sapDeferredReleasedCreditMemos.totalAmount;
+    assert.equal(totalCmBreakdownAmount, 800);
+
+    // Without calendarDate (unfiltered): all documents are counted
+    const unfiltered = aggregateExceptionKpis([], exceptionRows);
+    assert.equal(unfiltered.sapReleasedOrders.count, 1);
+    assert.equal(unfiltered.sapReleasedOrders.totalAmount, 558559.49);
+    assert.equal(unfiltered.sapDeferredOrders.count, 1);
+    assert.equal(unfiltered.sapDeferredOrders.totalAmount, 535094.91);
+  });
+
+  it('tallies Amazon shipments, refunds, and amount mismatches for filtered calendarDate processed in SAP', () => {
+    const rawTransactions = [
+      shipmentTx({ transactionId: 'TX1', transactionStatus: 'RELEASED', totalAmount: { currencyAmount: 525855.66 } }),
+      shipmentTx({ transactionId: 'TX2', transactionStatus: 'DEFERRED', totalAmount: { currencyAmount: 502796.65 } })
+    ];
+    const exceptionRows = [
+      // Released shipments on 2026-10-13 totaling $166.98
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'RELEASED',
+        s4Document: 'SO_OCT13_1',
+        s4DocumentDate: '2026-10-13',
+        amazonAmount: 166.98,
+        s4Amount: 166.98,
+        currency: 'USD'
+      },
+      // Deferred shipments on 2026-10-13 totaling $502796.65
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'DEFERRED',
+        s4Document: 'SO_OCT13_2',
+        s4DocumentDate: '2026-10-13',
+        amazonAmount: 502796.65,
+        s4Amount: 502796.65,
+        currency: 'USD'
+      },
+      // Released shipments processed in SAP on 2026-10-14 (other date)
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'RELEASED',
+        s4Document: 'SO_OCT14_1',
+        s4DocumentDate: '2026-10-14',
+        amazonAmount: 525688.68,
+        s4Amount: 525688.68,
+        currency: 'USD'
+      },
+      // Amount mismatches created on 2026-10-03
+      {
+        category: 'AMOUNT_MISMATCH',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'RELEASED',
+        s4Document: 'SO_OCT03_MM',
+        s4DocumentDate: '2026-10-03',
+        amazonAmount: 252.65,
+        s4Amount: 247.09,
+        currency: 'USD'
+      }
+    ];
+
+    // Filtered by 2026-10-13:
+    const kpis = aggregateExceptionKpis(rawTransactions, exceptionRows, '2026-10-13');
+    // Amazon Feed KBIs come from rawTransactions (total Amazon feed for the date)
+    assert.equal(kpis.releasedShipment.count, 1);
+    assert.equal(kpis.releasedShipment.totalAmount, 525855.66);
+    assert.equal(kpis.deferredShipment.count, 1);
+    assert.equal(kpis.deferredShipment.totalAmount, 502796.65);
+    // SAP breakdown KBIs only include Oct 13 processed data
+    assert.equal(kpis.sapReleasedOrders.count, 1);
+    assert.equal(kpis.sapReleasedOrders.totalAmount, 166.98);
+    assert.equal(kpis.sapDeferredOrders.count, 1);
+    assert.equal(kpis.sapDeferredOrders.totalAmount, 502796.65);
+    // Amount Mismatch KPI on Oct 13 is 0 because the mismatch belongs to Oct 03
+    assert.equal(kpis.salesOrderAmountMismatch.count, 0);
+    assert.equal(kpis.salesOrderAmountMismatch.totalAmount, 0);
+
+    // Unfiltered:
+    const unfilteredKpis = aggregateExceptionKpis(rawTransactions, exceptionRows, null);
+    // Unfiltered released shipment comes from raw transactions (total batch)
+    assert.equal(unfilteredKpis.releasedShipment.count, 1);
+    assert.equal(unfilteredKpis.releasedShipment.totalAmount, 525855.66);
+    // Unfiltered amount mismatch includes the Oct 03 mismatch
+    assert.equal(unfilteredKpis.salesOrderAmountMismatch.count, 1);
+    assert.equal(unfilteredKpis.salesOrderAmountMismatch.totalAmount, 252.65);
+  });
+
+  it('aggregates Sales Order Completed and Open breakdowns by status', () => {
+    const exceptionRows = [
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'RELEASED',
+        overallSDProcessStatus: 'C',
+        s4Document: 'SO_REL_C',
+        amazonAmount: 100,
+        s4Amount: 100,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'RELEASED',
+        overallSDProcessStatus: 'A',
+        s4Document: 'SO_REL_A',
+        amazonAmount: 40,
+        s4Amount: 40,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'DEFERRED',
+        overallSDProcessStatus: 'C',
+        s4Document: 'SO_DEF_C',
+        amazonAmount: 30,
+        s4Amount: 30,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'DEFERRED',
+        overallSDProcessStatus: 'A',
+        s4Document: 'SO_DEF_A',
+        amazonAmount: 25,
+        s4Amount: 25,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'DEFERRED_RELEASED',
+        overallSDProcessStatus: 'C',
+        s4Document: 'SO_DEFREL_C',
+        amazonAmount: 20,
+        s4Amount: 20,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'SHIPMENT',
+        transactionStatus: 'DEFERRED_RELEASED',
+        overallSDProcessStatus: 'A',
+        s4Document: 'SO_DEFREL_A',
+        amazonAmount: 15,
+        s4Amount: 15,
+        currency: 'USD'
+      }
+    ];
+
+    const result = aggregateExceptionKpis([], exceptionRows);
+
+    // Completed Sales Orders
+    assert.equal(result.sapReleasedCompletedOrders.count, 1);
+    assert.equal(result.sapReleasedCompletedOrders.totalAmount, 100);
+    assert.equal(result.sapDeferredCompletedOrders.count, 1);
+    assert.equal(result.sapDeferredCompletedOrders.totalAmount, 30);
+    assert.equal(result.sapDeferredReleasedCompletedOrders.count, 1);
+    assert.equal(result.sapDeferredReleasedCompletedOrders.totalAmount, 20);
+
+    // Open Sales Orders
+    assert.equal(result.sapReleasedOpenOrders.count, 1);
+    assert.equal(result.sapReleasedOpenOrders.totalAmount, 40);
+    assert.equal(result.sapDeferredOpenOrders.count, 1);
+    assert.equal(result.sapDeferredOpenOrders.totalAmount, 25);
+    assert.equal(result.sapDeferredReleasedOpenOrders.count, 1);
+    assert.equal(result.sapDeferredReleasedOpenOrders.totalAmount, 15);
+  });
+
+  it('aggregates Credit Memo Total, Completed and Open breakdowns by status', () => {
+    const exceptionRows = [
+      {
+        category: 'MATCHED',
+        transactionType: 'REFUND',
+        transactionStatus: 'RELEASED',
+        overallSDProcessStatus: 'C',
+        s4Document: 'CM_REL_C',
+        amazonAmount: 50,
+        s4Amount: 50,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'REFUND',
+        transactionStatus: 'RELEASED',
+        overallSDProcessStatus: 'A',
+        s4Document: 'CM_REL_A',
+        amazonAmount: 30,
+        s4Amount: 30,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'REFUND',
+        transactionStatus: 'DEFERRED',
+        overallSDProcessStatus: 'C',
+        s4Document: 'CM_DEF_C',
+        amazonAmount: 20,
+        s4Amount: 20,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'REFUND',
+        transactionStatus: 'DEFERRED',
+        overallSDProcessStatus: 'A',
+        s4Document: 'CM_DEF_A',
+        amazonAmount: 15,
+        s4Amount: 15,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'REFUND',
+        transactionStatus: 'DEFERRED_RELEASED',
+        overallSDProcessStatus: 'C',
+        s4Document: 'CM_DEFREL_C',
+        amazonAmount: 10,
+        s4Amount: 10,
+        currency: 'USD'
+      },
+      {
+        category: 'MATCHED',
+        transactionType: 'REFUND',
+        transactionStatus: 'DEFERRED_RELEASED',
+        overallSDProcessStatus: 'A',
+        s4Document: 'CM_DEFREL_A',
+        amazonAmount: 5,
+        s4Amount: 5,
+        currency: 'USD'
+      }
+    ];
+
+    const result = aggregateExceptionKpis([], exceptionRows);
+
+    // Total Credit Memos breakdown
+    assert.equal(result.sapReleasedCreditMemos.count, 2);
+    assert.equal(result.sapReleasedCreditMemos.totalAmount, 80);
+    assert.equal(result.sapDeferredCreditMemos.count, 2);
+    assert.equal(result.sapDeferredCreditMemos.totalAmount, 35);
+    assert.equal(result.sapDeferredReleasedCreditMemos.count, 2);
+    assert.equal(result.sapDeferredReleasedCreditMemos.totalAmount, 15);
+
+    // Completed Credit Memos breakdown
+    assert.equal(result.sapReleasedCompletedCreditMemos.count, 1);
+    assert.equal(result.sapReleasedCompletedCreditMemos.totalAmount, 50);
+    assert.equal(result.sapDeferredCompletedCreditMemos.count, 1);
+    assert.equal(result.sapDeferredCompletedCreditMemos.totalAmount, 20);
+    assert.equal(result.sapDeferredReleasedCompletedCreditMemos.count, 1);
+    assert.equal(result.sapDeferredReleasedCompletedCreditMemos.totalAmount, 10);
+
+    // Open Credit Memos breakdown
+    assert.equal(result.sapReleasedOpenCreditMemos.count, 1);
+    assert.equal(result.sapReleasedOpenCreditMemos.totalAmount, 30);
+    assert.equal(result.sapDeferredOpenCreditMemos.count, 1);
+    assert.equal(result.sapDeferredOpenCreditMemos.totalAmount, 15);
+    assert.equal(result.sapDeferredReleasedOpenCreditMemos.count, 1);
+    assert.equal(result.sapDeferredReleasedOpenCreditMemos.totalAmount, 5);
+  });
+
   it('ignores DEFERRED_RELEASED transactions when matching RELEASED transaction exists in same calendar date', () => {
     const transactions = [
       shipmentTx({
@@ -506,7 +900,7 @@ describe('s4DocumentDate in exception rows', () => {
     assert.equal(rows[2].s4DocumentDate, '2026-09-19');
   });
 
-  it('checks amount mismatch only when SAP document date matches calendar date', () => {
+  it('checks amount mismatch across all records regardless of SAP document date', () => {
     const transactions = [
       shipmentTx({
         transactionId: 'tx-match-date',
@@ -576,7 +970,7 @@ describe('s4DocumentDate in exception rows', () => {
       }
     ];
 
-    const rowsFiltered = buildAmazonS4ExceptionRows(
+    const rowsWithCalendarDate = buildAmazonS4ExceptionRows(
       transactions,
       salesOrders,
       creditMemos,
@@ -584,16 +978,8 @@ describe('s4DocumentDate in exception rows', () => {
       '2026-09-16'
     );
 
-    assert.equal(rowsFiltered.length, 4);
-    const mismatches = rowsFiltered.filter((r) => r.category === 'AMOUNT_MISMATCH');
-    const matched = rowsFiltered.filter((r) => r.category === 'MATCHED');
-    assert.equal(mismatches.length, 2);
-    assert.equal(matched.length, 2);
-    assert.equal(mismatches[0].s4Document, '5000001');
-    assert.equal(mismatches[0].s4DocumentDate, '2026-09-16');
-
-    assert.equal(mismatches[1].s4Document, '7000001');
-    assert.equal(mismatches[1].s4DocumentDate, '2026-09-16');
+    assert.equal(rowsWithCalendarDate.length, 4);
+    assert.equal(rowsWithCalendarDate.filter((r) => r.category === 'AMOUNT_MISMATCH').length, 4);
 
     const rowsUnfiltered = buildAmazonS4ExceptionRows(
       transactions,
@@ -603,6 +989,126 @@ describe('s4DocumentDate in exception rows', () => {
     );
     assert.equal(rowsUnfiltered.length, 4);
     assert.equal(rowsUnfiltered.filter((r) => r.category === 'AMOUNT_MISMATCH').length, 4);
+  });
+
+  it('populates s4PaymentDocument from paymentDocuments lookup map and transaction properties', () => {
+    const tx1 = shipmentTx({
+      transactionId: 'ship-pay-1',
+      relatedIdentifiers: [
+        { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-2222222-3333333' },
+        { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'SHIP-123' }
+      ]
+    });
+    const tx2 = refundTx({
+      transactionId: 'ref-pay-1',
+      postedDate: '2026-09-16T19:00:00Z',
+      relatedIdentifiers: [
+        { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '444-5555555-6666666' },
+        { relatedIdentifierName: 'REFUND_ID', relatedIdentifierValue: 'REF-789' }
+      ]
+    });
+    const tx3 = shipmentTx({
+      transactionId: 'ship-pay-direct',
+      s4PaymentDocument: '1400000003'
+    });
+
+    const paymentMap = new Map();
+    // For shipment: allocNmbr is order ID without dashes '11122222223333333', refKey3 is SHIPMENT_ID 'SHIP-123'
+    paymentMap.set(paymentLookupKey('11122222223333333', 'SHIP-123'), '1400000001');
+    // For refund: allocNmbr is '44455555556666666', refKey3 is compact date from formatPaymentPostedDateKey in America/Los_Angeles
+    const refundRefKey = formatPaymentPostedDateKey('2026-09-16T19:00:00Z', 'America/Los_Angeles');
+    paymentMap.set(paymentLookupKey('44455555556666666', refundRefKey), '1400000002');
+
+    const rows = buildAmazonS4ExceptionRows(
+      [tx1, tx2, tx3],
+      [],
+      [],
+      'America/Los_Angeles',
+      null,
+      paymentMap
+    );
+
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].s4PaymentDocument, '1400000001');
+    assert.equal(rows[1].s4PaymentDocument, '1400000002');
+    assert.equal(rows[2].s4PaymentDocument, '1400000003');
+  });
+
+  it('matches S/4 sales order by orderId when matchKey is not identical', () => {
+    const tx = shipmentTx({
+      relatedIdentifiers: [
+        { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-9999999-8888888' },
+        { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'DIFF_SHIP' }
+      ],
+      totalAmount: { currencyCode: 'USD', currencyAmount: 75 }
+    });
+    const so = {
+      customerReference: '111-9999999-8888888',
+      salesOrder: 'SO-999',
+      totalAmount: 75,
+      currency: 'USD',
+      documentDate: '2026-09-16'
+    };
+    const rows = buildAmazonS4ExceptionRows([tx], [so], [], null, '2026-09-16');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].category, 'MATCHED');
+    assert.equal(rows[0].s4Document, 'SO-999');
+  });
+
+  it('creates S/4-only exception rows when Amazon has 0 transactions', () => {
+    const so = {
+      customerReference: '111-4444444-5555555',
+      salesOrder: 'SO-444',
+      totalAmount: 120,
+      currency: 'USD',
+      documentDate: '2026-09-16',
+      deliveryBlockReason: '62'
+    };
+    const rows = buildAmazonS4ExceptionRows([], [so], []);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].category, 'BLOCKED_ORDER');
+    assert.equal(rows[0].s4Document, 'SO-444');
+    assert.equal(rows[0].s4Amount, 120);
+    assert.equal(rows[0].amazonAmount, 0);
+  });
+
+  it('handles multiple orders with distinct matched and S4-only documents', () => {
+    const tx1 = shipmentTx({
+      transactionId: 'ship-order-1',
+      relatedIdentifiers: [
+        { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '112-0895624-0901002' },
+        { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'SHIP-1' }
+      ],
+      totalAmount: { currencyCode: 'USD', currencyAmount: 50 }
+    });
+    const so1 = {
+      customerReference: '112-0895624-0901002',
+      salesOrder: 'SO-101',
+      totalAmount: 50,
+      currency: 'USD',
+      documentDate: '2026-10-10'
+    };
+    const so2 = {
+      customerReference: '114-3716751-8038633',
+      salesOrder: 'SO-102',
+      totalAmount: 90,
+      currency: 'USD',
+      documentDate: '2026-10-12',
+      deliveryBlockReason: '62'
+    };
+
+    // When querying multiple orders, targetCalendarDate is null
+    const rows = buildAmazonS4ExceptionRows([tx1], [so1, so2], [], null, null);
+    assert.equal(rows.length, 2);
+    const row1 = rows.find((r) => r.orderId === '112-0895624-0901002');
+    const row2 = rows.find((r) => r.orderId === '114-3716751-8038633');
+    assert.ok(row1);
+    assert.equal(row1.category, 'MATCHED');
+    assert.equal(row1.s4Document, 'SO-101');
+    assert.ok(row2);
+    assert.equal(row2.category, 'BLOCKED_ORDER');
+    assert.equal(row2.s4Document, 'SO-102');
+    assert.equal(row2.transactionStatus, 'S4_ONLY');
   });
 });
 

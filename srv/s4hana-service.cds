@@ -120,9 +120,11 @@ service S4HanaService @(
    *   GET /odata/v4/s4hana/getAmazonSalesOrderKpis(calendarDate='2026-09-16')
    */
   function getAmazonSalesOrderKpis(
-    soldToParty   : String,
-    createdByUser : String,
-    calendarDate  : String
+    soldToParty    : String,
+    createdByUser  : String,
+    calendarDate   : String,
+    customerPoType : String,
+    salesOrderType : String
   ) returns AmazonSalesOrderDashboard;
 
   type AmazonCreditMemoDashboard {
@@ -157,19 +159,27 @@ service S4HanaService @(
    *   GET /odata/v4/s4hana/getAmazonCreditMemoKpis(calendarDate='2026-09-01')
    */
   function getAmazonCreditMemoKpis(
-    soldToParty   : String,
-    createdByUser : String,
-    calendarDate  : String
+    soldToParty    : String,
+    createdByUser  : String,
+    calendarDate   : String,
+    creditMemoType : String,
+    customerPoType : String
   ) returns AmazonCreditMemoDashboard;
 
   type AmazonPaymentDocumentDgDashboard {
-    allDocuments      : SalesOrderKpiSlice;
-    clearedDocuments  : SalesOrderKpiSlice;
-    openDocuments     : SalesOrderKpiSlice;
-    asOf              : Timestamp;
-    calendarDate      : String;
-    createdByUser     : String;
-    filterDescription : String;
+    allDocuments             : SalesOrderKpiSlice;
+    clearedDocuments         : SalesOrderKpiSlice;
+    openDocuments            : SalesOrderKpiSlice;
+    allShipmentDocuments     : SalesOrderKpiSlice;
+    allRefundDocuments       : SalesOrderKpiSlice;
+    clearedShipmentDocuments : SalesOrderKpiSlice;
+    clearedRefundDocuments   : SalesOrderKpiSlice;
+    openShipmentDocuments    : SalesOrderKpiSlice;
+    openRefundDocuments      : SalesOrderKpiSlice;
+    asOf                     : Timestamp;
+    calendarDate             : String;
+    createdByUser            : String;
+    filterDescription        : String;
   }
 
   /**
@@ -195,7 +205,28 @@ service S4HanaService @(
    */
   function getAmazonPaymentDocumentDgKpis(
     createdByUser : String,
-    calendarDate  : String
+    calendarDate  : String,
+    documentType  : String,
+    ledger        : String,
+    postingKey    : String
   ) returns AmazonPaymentDocumentDgDashboard;
 
+  type DashboardFilterDefaults {
+    soldToParty         : String;
+    createdByUser       : String;
+    customerPoType      : String;
+    salesOrderType      : String;
+    creditMemoType      : String;
+    paymentDocumentType : String;
+    paymentLedger       : String;
+    paymentPostingKeys  : String;
+    dateDelayDays       : Integer;
+  }
+
+  /**
+   * Returns default filter parameters configured in S/4HANA service for dashboard initialization.
+   */
+  function getDashboardFilterDefaults() returns DashboardFilterDefaults;
+
 }
+

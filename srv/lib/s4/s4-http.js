@@ -80,7 +80,7 @@ export async function s4SoapPost(opts) {
   const destination = await resolveDestination(destinationName);
   const sapClient = resolveSapClient(destination);
   const rfcPath = normalizePath(path);
-  const csrf = await fetchCsrfToken(destination, rfcPath, timeoutMs);
+  const csrf = await getCachedCsrfToken(destination, rfcPath, timeoutMs);
 
   try {
     const response = await executeHttpRequest(
@@ -515,7 +515,7 @@ async function postBatch({
   queries,
   timeoutMs
 }) {
-  const csrf = await fetchCsrfToken(destination, serviceRootPath, timeoutMs);
+  const csrf = await getCachedCsrfToken(destination, serviceRootPath, timeoutMs);
   const boundary = `batch_${Date.now()}_${Math.random().toString(16).slice(2)}`;
   const relativeUrls = queries.map((query) => {
     const qs = serializeODataQuery(query);
@@ -566,6 +566,28 @@ async function postBatch({
   } catch (error) {
     rethrowS4Error(error);
   }
+}
+
+const CSRF_CACHE = new Map();
+const CSRF_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+export function resetCsrfTokenCache() {
+  CSRF_CACHE.clear();
+}
+
+async function getCachedCsrfToken(destination, serviceRootPath, timeoutMs) {
+  const destName = destination.name || destination.url || 'default';
+  const cacheKey = `${destName}:${serviceRootPath}`;
+  const cached = CSRF_CACHE.get(cacheKey);
+  const now = Date.now();
+  if (cached && now - cached.timestamp < CSRF_TTL_MS && cached.csrf?.token) {
+    return cached.csrf;
+  }
+  const csrf = await fetchCsrfToken(destination, serviceRootPath, timeoutMs);
+  if (csrf?.token) {
+    CSRF_CACHE.set(cacheKey, { csrf, timestamp: now });
+  }
+  return csrf;
 }
 
 async function fetchCsrfToken(destination, serviceRootPath, timeoutMs) {

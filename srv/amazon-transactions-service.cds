@@ -289,10 +289,12 @@ service AmazonTransactionsService @(
     transactionStatus : String;
     postedDate        : String;
     s4Document        : String;
+    s4PaymentDocument : String;
     s4DocumentDate    : String;
     finEventGroup     : String;
     settlement        : String;
     accountType       : String;
+    overallSDProcessStatus : String;
     shippingAddress   : ShippingAddress;
   }
 
@@ -320,37 +322,57 @@ service AmazonTransactionsService @(
   }
 
   type AmazonS4ExceptionsResult {
-    calendarDate                : String;
-    marketplaceId               : String;
-    timezone                    : String;
-    postedAfter                 : String;
-    postedBefore                : String;
-    amountMismatchCount         : Integer;
-    missingOrderCount           : Integer;
-    missingRefundCount          : Integer;
-    blockedOrderCount           : Integer;
-    blockedRefundCount          : Integer;
-    matchedCount                : Integer;
-    totalCount                  : Integer;
-    items                       : many AmazonS4ExceptionRow;
-    processStart                : String;
-    processEnd                  : String;
-    processTime                 : String;
-    releasedShipment            : AmazonS4ExceptionKpiSlice;
-    deferredShipment            : AmazonS4ExceptionKpiSlice;
-    deferredReleasedShipment    : AmazonS4ExceptionKpiSlice;
-    salesOrderAmountMismatch    : AmazonS4ExceptionKpiSlice;
-    missingSalesOrder           : AmazonS4ExceptionKpiSlice;
-    releasedRefund              : AmazonS4ExceptionKpiSlice;
-    deferredRefund              : AmazonS4ExceptionKpiSlice;
-    deferredReleasedRefund      : AmazonS4ExceptionKpiSlice;
-    creditMemoAmountMismatch    : AmazonS4ExceptionKpiSlice;
-    missingCreditMemo           : AmazonS4ExceptionKpiSlice;
+    orderId                                 : String;
+    calendarDate                            : String;
+    marketplaceId                           : String;
+    timezone                                : String;
+    postedAfter                             : String;
+    postedBefore                            : String;
+    amountMismatchCount                     : Integer;
+    missingOrderCount                       : Integer;
+    missingRefundCount                      : Integer;
+    blockedOrderCount                       : Integer;
+    blockedRefundCount                      : Integer;
+    matchedCount                            : Integer;
+    totalCount                              : Integer;
+    items                                   : many AmazonS4ExceptionRow;
+    processStart                            : String;
+    processEnd                              : String;
+    processTime                             : String;
+    releasedShipment                        : AmazonS4ExceptionKpiSlice;
+    deferredShipment                        : AmazonS4ExceptionKpiSlice;
+    deferredReleasedShipment                : AmazonS4ExceptionKpiSlice;
+    salesOrderAmountMismatch                : AmazonS4ExceptionKpiSlice;
+    missingSalesOrder                       : AmazonS4ExceptionKpiSlice;
+    sapReleasedOrders                       : AmazonS4ExceptionKpiSlice;
+    sapDeferredOrders                       : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOrders               : AmazonS4ExceptionKpiSlice;
+    sapReleasedCompletedOrders              : AmazonS4ExceptionKpiSlice;
+    sapDeferredCompletedOrders              : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCompletedOrders      : AmazonS4ExceptionKpiSlice;
+    sapReleasedOpenOrders                   : AmazonS4ExceptionKpiSlice;
+    sapDeferredOpenOrders                   : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOpenOrders           : AmazonS4ExceptionKpiSlice;
+    releasedRefund                          : AmazonS4ExceptionKpiSlice;
+    deferredRefund                          : AmazonS4ExceptionKpiSlice;
+    deferredReleasedRefund                  : AmazonS4ExceptionKpiSlice;
+    sapReleasedCreditMemos                  : AmazonS4ExceptionKpiSlice;
+    sapDeferredCreditMemos                  : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCreditMemos          : AmazonS4ExceptionKpiSlice;
+    sapReleasedCompletedCreditMemos         : AmazonS4ExceptionKpiSlice;
+    sapDeferredCompletedCreditMemos         : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCompletedCreditMemos : AmazonS4ExceptionKpiSlice;
+    sapReleasedOpenCreditMemos              : AmazonS4ExceptionKpiSlice;
+    sapDeferredOpenCreditMemos              : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOpenCreditMemos      : AmazonS4ExceptionKpiSlice;
+    creditMemoAmountMismatch                : AmazonS4ExceptionKpiSlice;
+    missingCreditMemo                       : AmazonS4ExceptionKpiSlice;
   }
 
   /**
    * One calendar day of Amazon Shipment/Refund vs S/4 exceptions:
    * missing sales order, missing credit memo, amount mismatch, or blocked documents.
+   * Can also query a live transaction record across systems by orderId.
    * Requires AmazonTransactions.S4Reconcile.Read.
    */
   @(requires: 'AmazonTransactions.S4Reconcile.Read')
@@ -360,26 +382,45 @@ service AmazonTransactionsService @(
     timezone         : String,
     postedAfter      : String,
     postedBefore     : String,
-    transactionTypes : String
+    transactionTypes : String,
+    orderId          : String
   ) returns AmazonS4ExceptionsResult;
 
   type AmazonS4ExceptionKpisResult {
-    calendarDate                : String;
-    marketplaceId               : String;
-    timezone                    : String;
-    postedAfter                 : String;
-    postedBefore                : String;
-    processTime                 : String;
-    releasedShipment            : AmazonS4ExceptionKpiSlice;
-    deferredShipment            : AmazonS4ExceptionKpiSlice;
-    deferredReleasedShipment    : AmazonS4ExceptionKpiSlice;
-    salesOrderAmountMismatch    : AmazonS4ExceptionKpiSlice;
-    missingSalesOrder           : AmazonS4ExceptionKpiSlice;
-    releasedRefund              : AmazonS4ExceptionKpiSlice;
-    deferredRefund              : AmazonS4ExceptionKpiSlice;
-    deferredReleasedRefund      : AmazonS4ExceptionKpiSlice;
-    creditMemoAmountMismatch    : AmazonS4ExceptionKpiSlice;
-    missingCreditMemo           : AmazonS4ExceptionKpiSlice;
+    calendarDate                            : String;
+    marketplaceId                           : String;
+    timezone                                : String;
+    postedAfter                             : String;
+    postedBefore                            : String;
+    processTime                             : String;
+    releasedShipment                        : AmazonS4ExceptionKpiSlice;
+    deferredShipment                        : AmazonS4ExceptionKpiSlice;
+    deferredReleasedShipment                : AmazonS4ExceptionKpiSlice;
+    salesOrderAmountMismatch                : AmazonS4ExceptionKpiSlice;
+    missingSalesOrder                       : AmazonS4ExceptionKpiSlice;
+    sapReleasedOrders                       : AmazonS4ExceptionKpiSlice;
+    sapDeferredOrders                       : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOrders               : AmazonS4ExceptionKpiSlice;
+    sapReleasedCompletedOrders              : AmazonS4ExceptionKpiSlice;
+    sapDeferredCompletedOrders              : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCompletedOrders      : AmazonS4ExceptionKpiSlice;
+    sapReleasedOpenOrders                   : AmazonS4ExceptionKpiSlice;
+    sapDeferredOpenOrders                   : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOpenOrders           : AmazonS4ExceptionKpiSlice;
+    releasedRefund                          : AmazonS4ExceptionKpiSlice;
+    deferredRefund                          : AmazonS4ExceptionKpiSlice;
+    deferredReleasedRefund                  : AmazonS4ExceptionKpiSlice;
+    sapReleasedCreditMemos                  : AmazonS4ExceptionKpiSlice;
+    sapDeferredCreditMemos                  : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCreditMemos          : AmazonS4ExceptionKpiSlice;
+    sapReleasedCompletedCreditMemos         : AmazonS4ExceptionKpiSlice;
+    sapDeferredCompletedCreditMemos         : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCompletedCreditMemos : AmazonS4ExceptionKpiSlice;
+    sapReleasedOpenCreditMemos              : AmazonS4ExceptionKpiSlice;
+    sapDeferredOpenCreditMemos              : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOpenCreditMemos      : AmazonS4ExceptionKpiSlice;
+    creditMemoAmountMismatch                : AmazonS4ExceptionKpiSlice;
+    missingCreditMemo                       : AmazonS4ExceptionKpiSlice;
   }
 
   /**

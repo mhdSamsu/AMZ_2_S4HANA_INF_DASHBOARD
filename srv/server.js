@@ -12,6 +12,7 @@ import dotenv from 'dotenv';
 import compression from 'compression';
 import cds from '@sap/cds';
 import { createXmlAcceptMiddleware } from './lib/http/xml-accept-middleware.js';
+import { getS4Config } from './lib/s4/s4-config.js';
 
 loadLocalEnvFile();
 
@@ -21,9 +22,40 @@ cds.on('bootstrap', (app) => {
   app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'UP' });
   });
-  app.get('/api/config', (_req, res) => {
+  app.get('/api/config', async (_req, res) => {
     const delay = Math.max(0, Number(process.env.DASHBOARD_DATE_DELAY_DAYS ?? process.env.DEFAULT_DATE_OFFSET_DAYS ?? 2));
-    res.status(200).json({ dateDelayDays: delay });
+    try {
+      const s4Config = await getS4Config();
+      res.status(200).json({
+        dateDelayDays: delay,
+        defaultFilters: {
+          soldToParty: s4Config.defaultSoldTo || '1222689',
+          createdByUser: s4Config.defaultCreatedBy || s4Config.createdByUser || 'INF_AMZN_QS4',
+          customerPoType: s4Config.customerPoType || 'AMZ',
+          salesOrderType: s4Config.salesOrderType || 'SO',
+          creditMemoType: s4Config.creditMemoType || 'ZCR',
+          paymentDocumentType: s4Config.paymentDocumentType || 'DG',
+          paymentLedger: s4Config.paymentLedger || '0L',
+          paymentPostingKeys: Array.isArray(s4Config.paymentPostingKeys)
+            ? s4Config.paymentPostingKeys.join(', ')
+            : '11, 01'
+        }
+      });
+    } catch {
+      res.status(200).json({
+        dateDelayDays: delay,
+        defaultFilters: {
+          soldToParty: '1222689',
+          createdByUser: 'INF_AMZN_QS4',
+          customerPoType: 'AMZ',
+          salesOrderType: 'SO',
+          creditMemoType: 'ZCR',
+          paymentDocumentType: 'DG',
+          paymentLedger: '0L',
+          paymentPostingKeys: '11, 01'
+        }
+      });
+    }
   });
 
   // User API endpoint for user profile / session details (local development / fallback)

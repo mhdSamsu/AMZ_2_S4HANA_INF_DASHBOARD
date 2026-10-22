@@ -241,6 +241,30 @@ describe('buildAmazonSalesOrderDashboard', () => {
     assert.equal(resolveCalendarDate('2026-09-01'), '2026-09-01');
     assert.match(resolveCalendarDate(''), /^\d{4}-\d{2}-\d{2}$/);
   });
+
+  it('supports runtime editable filter with changed SoldToParty and removed CreatedByUser', async () => {
+    const { buildAmazonSalesOrderDashboard } = await import(
+      '../srv/lib/s4/s4-sales-order-kpis.js'
+    );
+
+    const result = buildAmazonSalesOrderDashboard(
+      [],
+      {
+        soldToParty: '1222007',
+        createdByUser: '', // CreatedByUser removed
+        calendarDate: '2023-10-14',
+        customerPoType: 'AMZ',
+        salesOrderType: 'SO'
+      }
+    );
+
+    assert.equal(result.soldToParty, '1222007');
+    assert.equal(result.createdByUser, '');
+    assert.match(result.filterDescription, /SoldToParty='1222007'/);
+    assert.doesNotMatch(result.filterDescription, /CreatedByUser=/);
+    assert.match(result.filterDescription, /CustomerPurchaseOrderType='AMZ'/);
+    assert.match(result.filterDescription, /SalesOrderType='SO'/);
+  });
 });
 
 describe('buildAmazonCreditMemoDashboard', () => {
@@ -371,6 +395,64 @@ describe('buildAmazonPaymentDocumentDgDashboard', () => {
     assert.match(result.filterDescription, /AccountingDocumentType='DG'/);
     assert.match(result.filterDescription, /PostingKey in \('11','01'\)/);
   });
+
+  it('breaks down shipment vs refund documents for all / cleared / open', async () => {
+    const { buildAmazonPaymentDocumentDgDashboard } = await import('../srv/lib/s4/s4-payment-dg-kpis.js');
+
+    const result = buildAmazonPaymentDocumentDgDashboard(
+      [
+        {
+          PostingKey: '01',
+          AmountInCompanyCodeCurrency: '100.00',
+          CompanyCodeCurrency: 'USD',
+          ClearingDate: null,
+          ClearingAccountingDocument: null
+        },
+        {
+          PostingKey: '01',
+          AmountInCompanyCodeCurrency: '40.00',
+          CompanyCodeCurrency: 'USD',
+          ClearingDate: '2026-09-10',
+          ClearingAccountingDocument: '1600009999',
+          ClearingDocFiscalYear: '2026'
+        },
+        {
+          PostingKey: '11',
+          AmountInCompanyCodeCurrency: '25.00',
+          CompanyCodeCurrency: 'USD',
+          ClearingDate: null,
+          ClearingAccountingDocument: null
+        },
+        {
+          PostingKey: '11',
+          AmountInCompanyCodeCurrency: '15.00',
+          CompanyCodeCurrency: 'USD',
+          ClearingDate: '2026-09-11',
+          ClearingAccountingDocument: '1600009998',
+          ClearingDocFiscalYear: '2026'
+        }
+      ],
+      { createdByUser: 'INF_AMZN_QS4', calendarDate: '2026-09-16' }
+    );
+
+    assert.equal(result.allDocuments.count, 4);
+    assert.equal(result.allDocuments.totalAmount, 180);
+
+    assert.equal(result.allShipmentDocuments.count, 2);
+    assert.equal(result.allShipmentDocuments.totalAmount, 140);
+    assert.equal(result.allRefundDocuments.count, 2);
+    assert.equal(result.allRefundDocuments.totalAmount, 40);
+
+    assert.equal(result.clearedShipmentDocuments.count, 1);
+    assert.equal(result.clearedShipmentDocuments.totalAmount, 40);
+    assert.equal(result.clearedRefundDocuments.count, 1);
+    assert.equal(result.clearedRefundDocuments.totalAmount, 15);
+
+    assert.equal(result.openShipmentDocuments.count, 1);
+    assert.equal(result.openShipmentDocuments.totalAmount, 100);
+    assert.equal(result.openRefundDocuments.count, 1);
+    assert.equal(result.openRefundDocuments.totalAmount, 25);
+  });
 });
 
 describe('S4PaymentPostingApi.checkLookups', () => {
@@ -398,6 +480,42 @@ describe('S4PaymentPostingApi.checkLookups', () => {
     assert.equal(rows[0].messageV2, '160000603210002026');
     assert.equal(rows[1].posted, false);
     assert.equal(rows[1].message, 'NO Document Available');
+  });
+
+  it('serves posted results from cache without re-invoking SOAP RFC', async () => {
+    let soapCalls = 0;
+    const api = new S4PaymentPostingApi(
+      {
+        destinationName: 'S425_ODATA',
+        paymentRfcPath: '/sap/bc/soap/rfc',
+        paymentRfcFunction: 'ZAMAZON_DOCUMENT_POSTING',
+        paymentRfcBatchSize: 50,
+        paymentRfcConcurrency: 3
+      },
+      {
+        soapPost: async () => {
+          soapCalls += 1;
+          return SAMPLE_PAYMENT_RFC_RESPONSE;
+        }
+      }
+    );
+
+    const { resetPaymentPostingCache } = await import('../srv/lib/s4/s4-payment-posting-api.js');
+    resetPaymentPostingCache();
+
+    // First call: populates cache for posted item
+    const rows1 = await api.checkLookups([
+      { allocNmbr: '70293512752745867', refKey3: '494100173297301' }
+    ]);
+    assert.equal(soapCalls, 1);
+    assert.equal(rows1[0].posted, true);
+
+    // Second call with same posted item: served from cache without SOAP call
+    const rows2 = await api.checkLookups([
+      { allocNmbr: '70293512752745867', refKey3: '494100173297301' }
+    ]);
+    assert.equal(soapCalls, 1);
+    assert.equal(rows2[0].messageV2, '160000603210002026');
   });
 });
 
@@ -564,6 +682,17 @@ describe('S/4 default values configurable from ENV', () => {
       resetS4ConfigCache();
     }
   });
+
+  it('exposes getDashboardFilterDefaults with backend defaults', async () => {
+    const { getS4Config } = await import('../srv/lib/s4/s4-config.js');
+    const s4Config = await getS4Config();
+    assert.ok(s4Config);
+    assert.equal(typeof s4Config.defaultSoldTo, 'string');
+    assert.equal(typeof s4Config.defaultCreatedBy, 'string');
+    assert.equal(typeof s4Config.customerPoType, 'string');
+    assert.equal(typeof s4Config.salesOrderType, 'string');
+  });
 });
+
 
 

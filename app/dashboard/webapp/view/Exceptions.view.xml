@@ -375,43 +375,46 @@
             class="amzExceptionTable"
             noDataText="No transactions found for this day.">
             <columns>
-              <Column width="8%" demandPopin="false">
+              <Column width="7.5%" demandPopin="false">
                 <Text text="Category" wrapping="false" />
               </Column>
-              <Column width="5.5%" hAlign="Center" demandPopin="false">
+              <Column width="5%" hAlign="Center" demandPopin="false">
                 <Text text="Type" wrapping="false" />
               </Column>
-              <Column width="7%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+              <Column width="6.5%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
                 <Text text="Acct Type" wrapping="false" />
               </Column>
-              <Column width="10%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+              <Column width="9%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
                 <Text text="Order ID" wrapping="false" />
               </Column>
-              <Column width="9%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
-                <Text text="Amz Document" wrapping="false" />
-              </Column>
-              <Column width="9%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
-                <Text text="Posted Date (PST)" wrapping="false" />
-              </Column>
-              <Column width="9%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
-                <Text text="Fin Event Group" wrapping="false" />
+              <Column width="7.5%" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+                <Text text="Amz Doc" wrapping="false" />
               </Column>
               <Column width="8%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="Posted Date (PST)" wrapping="false" />
+              </Column>
+              <Column width="10.5%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="Fin Event Group" wrapping="false" />
+              </Column>
+              <Column width="9.5%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
                 <Text text="Settlement" wrapping="false" />
               </Column>
-              <Column width="7.5%" hAlign="End" demandPopin="false">
+              <Column width="5%" hAlign="End" demandPopin="false">
                 <Text text="Amz Amt" wrapping="false" />
               </Column>
-              <Column width="7%" hAlign="End" demandPopin="false">
+              <Column width="5%" hAlign="End" demandPopin="false">
                 <Text text="SAP Amt" wrapping="false" />
               </Column>
-              <Column width="7.5%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
-                <Text text="SAP SD Document" wrapping="false" />
+              <Column width="7%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="SAP SD Doc" wrapping="false" />
               </Column>
-              <Column width="6.5%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+              <Column width="7%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="SAP Pay Doc" wrapping="false" />
+              </Column>
+              <Column width="7%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
                 <Text text="SAP Doc Date" wrapping="false" />
               </Column>
-              <Column width="6%" hAlign="End" demandPopin="false">
+              <Column width="5.5%" hAlign="End" demandPopin="false">
                 <Text text="Status" wrapping="false" />
               </Column>
             </columns>
@@ -448,6 +451,7 @@
                     emphasized="false"
                     class="amzExceptionAmount" />
                   <Text text="{exceptions>s4Document}" wrapping="false" class="amzExceptionMono" />
+                  <Text text="{= ${exceptions>s4PaymentDocument} || '—' }" wrapping="false" class="amzExceptionMono" />
                   <Text text="{= ${exceptions>s4DocumentDate} || '—' }" wrapping="false" class="amzExceptionMono" />
                   <ObjectStatus
                     text="{exceptions>transactionStatus}"

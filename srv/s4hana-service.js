@@ -9,7 +9,7 @@ import {
 import { getAmazonSalesOrderKpis } from './lib/s4/s4-sales-order-kpis.js';
 import { getAmazonCreditMemoKpis } from './lib/s4/s4-credit-memo-kpis.js';
 import { getAmazonPaymentDocumentDgKpis } from './lib/s4/s4-payment-dg-kpis.js';
-import { resetS4ConfigCache } from './lib/s4/s4-config.js';
+import { getS4Config, resetS4ConfigCache } from './lib/s4/s4-config.js';
 import {
   sanitizeErrorMessage,
   mapErrorToCds as sharedMapErrorToCds
@@ -40,6 +40,23 @@ export default class S4HanaService extends cds.ApplicationService {
     this.on('getAmazonPaymentDocumentDgKpis', (req) =>
       handleAction(req, 'getAmazonPaymentDocumentDgKpis', getAmazonPaymentDocumentDgKpis)
     );
+    this.on('getDashboardFilterDefaults', async () => {
+      const delay = Math.max(0, Number(process.env.DASHBOARD_DATE_DELAY_DAYS ?? process.env.DEFAULT_DATE_OFFSET_DAYS ?? 2));
+      const s4Config = await getS4Config();
+      return {
+        soldToParty: s4Config.defaultSoldTo || '1222689',
+        createdByUser: s4Config.defaultCreatedBy || s4Config.createdByUser || 'INF_AMZN_QS4',
+        customerPoType: s4Config.customerPoType || 'AMZ',
+        salesOrderType: s4Config.salesOrderType || 'SO',
+        creditMemoType: s4Config.creditMemoType || 'ZCR',
+        paymentDocumentType: s4Config.paymentDocumentType || 'DG',
+        paymentLedger: s4Config.paymentLedger || '0L',
+        paymentPostingKeys: Array.isArray(s4Config.paymentPostingKeys)
+          ? s4Config.paymentPostingKeys.join(', ')
+          : '11, 01',
+        dateDelayDays: delay
+      };
+    });
     return super.init();
   }
 }

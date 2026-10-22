@@ -41,6 +41,7 @@ modules:
       SP_API_ORDERS_MAX_CALLS_BEFORE_WAIT: 600
       # S/4HANA OData via destination S425_ODATA
       S4_DESTINATION: S425_ODATA
+      S4_KPI_MAX_PAGES: 100
       XML_ACCEPT_FULL: true
 
   # SAPUI5 Amazon Interface Dashboard (standalone App Router)

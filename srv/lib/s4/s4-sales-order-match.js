@@ -175,11 +175,15 @@ export function collectReleasedPaymentLookups(
 export function collectReleasedShipmentPaymentLookups(transactions, salesOrders) {
   const lookups = [];
   const seen = new Set();
+  const soRefSet = new Set(
+    (salesOrders || []).map((so) => normalizeRef(so.customerReference)).filter(Boolean)
+  );
   for (const tx of transactions || []) {
     if (!isReleasedShipment(tx)) {
       continue;
     }
-    if (!isTransactionPostedInS4(tx, salesOrders, [])) {
+    const ref = buildShipmentCustomerReference(tx);
+    if (!ref || !soRefSet.has(normalizeRef(ref))) {
       continue;
     }
     const orderId = extractAmazonOrderId(tx);
@@ -210,11 +214,15 @@ export function collectReleasedRefundPaymentLookups(
 ) {
   const lookups = [];
   const seen = new Set();
+  const cmRefSet = new Set(
+    (creditMemos || []).map((cm) => normalizeRef(cm.customerReference)).filter(Boolean)
+  );
   for (const tx of transactions || []) {
     if (!isReleasedRefund(tx)) {
       continue;
     }
-    if (!isTransactionPostedInS4(tx, [], creditMemos)) {
+    const refundId = extractRelatedIdentifier(tx, 'REFUND_ID');
+    if (!refundId || !cmRefSet.has(normalizeRef(refundId))) {
       continue;
     }
     const orderId = extractAmazonOrderId(tx);

@@ -39,26 +39,57 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
  * @param {{
  *   soldToParty?: string,
  *   createdByUser?: string,
- *   calendarDate?: string
+ *   calendarDate?: string,
+ *   customerPoType?: string,
+ *   salesOrderType?: string
  * }} params
  */
 export async function getAmazonSalesOrderKpis(params = {}) {
   const config = await getS4Config();
-  const soldToParty = await resolveSoldToParty(params.soldToParty);
-  const createdByUser = await resolveCreatedByUser(params.createdByUser);
   const calendarDate = resolveCalendarDate(params.calendarDate);
 
-  const customerPoType = config.customerPoType || CUSTOMER_PO_TYPE;
-  const salesOrderType = config.salesOrderType || SALES_ORDER_TYPE;
+  const isSoldToExplicit = params.soldToParty !== undefined && params.soldToParty !== null;
+  const isSoldToRemoved = isSoldToExplicit && (String(params.soldToParty).trim() === '' || String(params.soldToParty).trim() === 'NONE' || String(params.soldToParty).trim() === '*');
+  const soldToParty = isSoldToRemoved
+    ? ''
+    : (isSoldToExplicit ? String(params.soldToParty).trim() : await resolveSoldToParty());
+
+  const isCreatedByExplicit = params.createdByUser !== undefined && params.createdByUser !== null;
+  const isCreatedByRemoved = isCreatedByExplicit && (String(params.createdByUser).trim() === '' || String(params.createdByUser).trim() === 'NONE' || String(params.createdByUser).trim() === '*');
+  const createdByUser = isCreatedByRemoved
+    ? ''
+    : (isCreatedByExplicit ? String(params.createdByUser).trim() : await resolveCreatedByUser());
+
+  const isPoTypeExplicit = params.customerPoType !== undefined && params.customerPoType !== null;
+  const isPoTypeRemoved = isPoTypeExplicit && (String(params.customerPoType).trim() === '' || String(params.customerPoType).trim() === 'NONE' || String(params.customerPoType).trim() === '*');
+  const customerPoType = isPoTypeRemoved
+    ? ''
+    : (isPoTypeExplicit ? String(params.customerPoType).trim() : (config.customerPoType || CUSTOMER_PO_TYPE));
+
+  const isSoTypeExplicit = params.salesOrderType !== undefined && params.salesOrderType !== null;
+  const isSoTypeRemoved = isSoTypeExplicit && (String(params.salesOrderType).trim() === '' || String(params.salesOrderType).trim() === 'NONE' || String(params.salesOrderType).trim() === '*');
+  const salesOrderType = isSoTypeRemoved
+    ? ''
+    : (isSoTypeExplicit ? String(params.salesOrderType).trim() : (config.salesOrderType || SALES_ORDER_TYPE));
 
   const dayLiteral = `datetime'${calendarDate}T00:00:00'`;
-  const baseFilter =
-    `CreatedByUser eq '${escapeLiteral(createdByUser)}'` +
-    ` and CustomerPurchaseOrderType eq '${escapeLiteral(customerPoType)}'` +
-    ` and SalesOrderType eq '${escapeLiteral(salesOrderType)}'` +
-    ` and SoldToParty eq '${escapeLiteral(soldToParty)}'` +
-    ` and SalesOrderDate eq ${dayLiteral}`;
+  const filterClauses = [];
 
+  if (createdByUser) {
+    filterClauses.push(`CreatedByUser eq '${escapeLiteral(createdByUser)}'`);
+  }
+  if (customerPoType) {
+    filterClauses.push(`CustomerPurchaseOrderType eq '${escapeLiteral(customerPoType)}'`);
+  }
+  if (salesOrderType) {
+    filterClauses.push(`SalesOrderType eq '${escapeLiteral(salesOrderType)}'`);
+  }
+  if (soldToParty) {
+    filterClauses.push(`SoldToParty eq '${escapeLiteral(soldToParty)}'`);
+  }
+  filterClauses.push(`SalesOrderDate eq ${dayLiteral}`);
+
+  const baseFilter = filterClauses.join(' and ');
   const rows = await fetchAllSalesOrderKpiRows(config, baseFilter);
   return buildAmazonSalesOrderDashboard(rows, {
     soldToParty,
@@ -85,8 +116,8 @@ export function buildAmazonSalesOrderDashboard(rows, meta, config = null) {
   const completedStatus = config?.completedProcessStatus || process.env.S4_COMPLETED_PROCESS_STATUS || COMPLETED_PROCESS_STATUS;
   const deliveryBlock = config?.deliveryBlockReason || process.env.S4_DELIVERY_BLOCK_REASON || DELIVERY_BLOCK_REASON;
   const openStatus = config?.openProcessStatus || process.env.S4_OPEN_PROCESS_STATUS || OPEN_PROCESS_STATUS;
-  const poType = meta?.customerPoType || config?.customerPoType || CUSTOMER_PO_TYPE;
-  const soType = meta?.salesOrderType || config?.salesOrderType || SALES_ORDER_TYPE;
+  const poType = meta?.customerPoType !== undefined ? meta.customerPoType : (config?.customerPoType || CUSTOMER_PO_TYPE);
+  const soType = meta?.salesOrderType !== undefined ? meta.salesOrderType : (config?.salesOrderType || SALES_ORDER_TYPE);
 
   for (const row of rows) {
     const amount = toNumber(row.TotalNetAmount);
@@ -125,6 +156,20 @@ export function buildAmazonSalesOrderDashboard(rows, meta, config = null) {
     openCount: open.count
   });
 
+  const filterDescParts = [`CalendarDate(SalesOrderDate)='${meta.calendarDate}'`];
+  if (meta.createdByUser) {
+    filterDescParts.push(`CreatedByUser='${meta.createdByUser}'`);
+  }
+  if (poType) {
+    filterDescParts.push(`CustomerPurchaseOrderType='${poType}'`);
+  }
+  if (soType) {
+    filterDescParts.push(`SalesOrderType='${soType}'`);
+  }
+  if (meta.soldToParty) {
+    filterDescParts.push(`SoldToParty='${meta.soldToParty}'`);
+  }
+
   return {
     allOrders: roundSlice(all),
     completedOrders: roundSlice(completed),
@@ -134,9 +179,7 @@ export function buildAmazonSalesOrderDashboard(rows, meta, config = null) {
     calendarDate: meta.calendarDate,
     soldToParty: meta.soldToParty,
     createdByUser: meta.createdByUser,
-    filterDescription:
-      `CalendarDate(SalesOrderDate)='${meta.calendarDate}', CreatedByUser='${meta.createdByUser}', ` +
-      `CustomerPurchaseOrderType='${poType}', SalesOrderType='${soType}', SoldToParty='${meta.soldToParty}'`
+    filterDescription: filterDescParts.join(', ')
   };
 }
 

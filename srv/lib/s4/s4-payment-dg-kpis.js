@@ -30,27 +30,66 @@ export const DOCUMENT_TYPE = process.env.S4_PAYMENT_DOCUMENT_TYPE || 'DG';
 /**
  * @param {{
  *   createdByUser?: string,
- *   calendarDate?: string
+ *   calendarDate?: string,
+ *   documentType?: string,
+ *   ledger?: string,
+ *   postingKey?: string,
+ *   postingKeys?: string[]|string
  * }} params
  */
 export async function getAmazonPaymentDocumentDgKpis(params = {}) {
   const config = await getS4Config();
-  const createdByUser = await resolveCreatedByUser(params.createdByUser);
   const calendarDate = resolveCalendarDate(params.calendarDate);
 
-  const postingKeys = config.paymentPostingKeys || POSTING_KEYS;
-  const ledger = config.paymentLedger || LEDGER;
-  const documentType = config.paymentDocumentType || DOCUMENT_TYPE;
+  const isCreatedByExplicit = params.createdByUser !== undefined && params.createdByUser !== null;
+  const isCreatedByRemoved = isCreatedByExplicit && (String(params.createdByUser).trim() === '' || String(params.createdByUser).trim() === 'NONE' || String(params.createdByUser).trim() === '*');
+  const createdByUser = isCreatedByRemoved
+    ? ''
+    : (isCreatedByExplicit ? String(params.createdByUser).trim() : await resolveCreatedByUser());
+
+  const isDocTypeExplicit = params.documentType !== undefined && params.documentType !== null;
+  const isDocTypeRemoved = isDocTypeExplicit && (String(params.documentType).trim() === '' || String(params.documentType).trim() === 'NONE' || String(params.documentType).trim() === '*');
+  const documentType = isDocTypeRemoved
+    ? ''
+    : (isDocTypeExplicit ? String(params.documentType).trim() : (config.paymentDocumentType || DOCUMENT_TYPE));
+
+  const isLedgerExplicit = params.ledger !== undefined && params.ledger !== null;
+  const isLedgerRemoved = isLedgerExplicit && (String(params.ledger).trim() === '' || String(params.ledger).trim() === 'NONE' || String(params.ledger).trim() === '*');
+  const ledger = isLedgerRemoved
+    ? ''
+    : (isLedgerExplicit ? String(params.ledger).trim() : (config.paymentLedger || LEDGER));
+
+  const rawPostingKey = params.postingKey || params.postingKeys;
+  let postingKeys = config.paymentPostingKeys || POSTING_KEYS;
+  if (rawPostingKey !== undefined && rawPostingKey !== null) {
+    if (Array.isArray(rawPostingKey)) {
+      postingKeys = rawPostingKey.map((k) => String(k).trim()).filter(Boolean);
+    } else if (String(rawPostingKey).trim() === '' || String(rawPostingKey).trim() === 'NONE' || String(rawPostingKey).trim() === '*') {
+      postingKeys = [];
+    } else {
+      postingKeys = String(rawPostingKey).split(',').map((k) => k.trim()).filter(Boolean);
+    }
+  }
 
   const dayLiteral = `datetime'${calendarDate}T00:00:00'`;
-  const postingKeyFilter = postingKeys.map((key) => `PostingKey eq '${key}'`).join(' or ');
-  const baseFilter =
-    `(${postingKeyFilter})` +
-    ` and Ledger eq '${escapeLiteral(ledger)}'` +
-    ` and AccountingDocumentType eq '${escapeLiteral(documentType)}'` +
-    ` and AccountingDocCreatedByUser eq '${escapeLiteral(createdByUser)}'` +
-    ` and PostingDate eq ${dayLiteral}`;
+  const filterClauses = [];
 
+  if (postingKeys && postingKeys.length > 0) {
+    const postingKeyFilter = postingKeys.map((key) => `PostingKey eq '${key}'`).join(' or ');
+    filterClauses.push(`(${postingKeyFilter})`);
+  }
+  if (ledger) {
+    filterClauses.push(`Ledger eq '${escapeLiteral(ledger)}'`);
+  }
+  if (documentType) {
+    filterClauses.push(`AccountingDocumentType eq '${escapeLiteral(documentType)}'`);
+  }
+  if (createdByUser) {
+    filterClauses.push(`AccountingDocCreatedByUser eq '${escapeLiteral(createdByUser)}'`);
+  }
+  filterClauses.push(`PostingDate eq ${dayLiteral}`);
+
+  const baseFilter = filterClauses.join(' and ');
   const rows = await fetchAllPaymentDgKpiRows(config, baseFilter);
   return buildAmazonPaymentDocumentDgDashboard(rows, {
     createdByUser,
@@ -72,29 +111,65 @@ export function buildAmazonPaymentDocumentDgDashboard(rows, meta, config = null)
   const all = emptySlice();
   const cleared = emptySlice();
   const open = emptySlice();
+  const allShipment = emptySlice();
+  const allRefund = emptySlice();
+  const clearedShipment = emptySlice();
+  const clearedRefund = emptySlice();
+  const openShipment = emptySlice();
+  const openRefund = emptySlice();
 
-  const postingKeys = meta?.postingKeys || config?.paymentPostingKeys || POSTING_KEYS;
-  const ledger = meta?.ledger || config?.paymentLedger || LEDGER;
-  const documentType = meta?.documentType || config?.paymentDocumentType || DOCUMENT_TYPE;
+  const postingKeys = meta?.postingKeys !== undefined ? meta.postingKeys : (config?.paymentPostingKeys || POSTING_KEYS);
+  const ledger = meta?.ledger !== undefined ? meta.ledger : (config?.paymentLedger || LEDGER);
+  const documentType = meta?.documentType !== undefined ? meta.documentType : (config?.paymentDocumentType || DOCUMENT_TYPE);
 
   for (const row of rows) {
     const amount = toNumber(row.AmountInCompanyCodeCurrency ?? row.AmountInTransactionCurrency);
     const currency = String(
       row.CompanyCodeCurrency || row.TransactionCurrency || all.currency || 'USD'
     );
+    const isRefund = isRefundRow(row);
+    const isOpen = isOpenDocument(row);
 
     all.count += 1;
     all.totalAmount += amount;
     all.currency = currency;
 
-    if (isOpenDocument(row)) {
+    if (isRefund) {
+      allRefund.count += 1;
+      allRefund.totalAmount += amount;
+      allRefund.currency = currency;
+    } else {
+      allShipment.count += 1;
+      allShipment.totalAmount += amount;
+      allShipment.currency = currency;
+    }
+
+    if (isOpen) {
       open.count += 1;
       open.totalAmount += amount;
       open.currency = currency;
+      if (isRefund) {
+        openRefund.count += 1;
+        openRefund.totalAmount += amount;
+        openRefund.currency = currency;
+      } else {
+        openShipment.count += 1;
+        openShipment.totalAmount += amount;
+        openShipment.currency = currency;
+      }
     } else {
       cleared.count += 1;
       cleared.totalAmount += amount;
       cleared.currency = currency;
+      if (isRefund) {
+        clearedRefund.count += 1;
+        clearedRefund.totalAmount += amount;
+        clearedRefund.currency = currency;
+      } else {
+        clearedShipment.count += 1;
+        clearedShipment.totalAmount += amount;
+        clearedShipment.currency = currency;
+      }
     }
   }
 
@@ -106,18 +181,64 @@ export function buildAmazonPaymentDocumentDgDashboard(rows, meta, config = null)
     openCount: open.count
   });
 
+  const filterDescParts = [`CalendarDate(PostingDate)='${meta.calendarDate}'`];
+  if (postingKeys && postingKeys.length > 0) {
+    filterDescParts.push(`PostingKey in ('${postingKeys.join("','")}')`);
+  }
+  if (ledger) {
+    filterDescParts.push(`Ledger='${ledger}'`);
+  }
+  if (documentType) {
+    filterDescParts.push(`AccountingDocumentType='${documentType}'`);
+  }
+  if (meta.createdByUser) {
+    filterDescParts.push(`AccountingDocCreatedByUser='${meta.createdByUser}'`);
+  }
+
   return {
-    allDocuments: roundSlice(all),
-    clearedDocuments: roundSlice(cleared),
-    openDocuments: roundSlice(open),
+    allDocuments: {
+      ...roundSlice(all),
+      shipment: roundSlice(allShipment),
+      refund: roundSlice(allRefund)
+    },
+    clearedDocuments: {
+      ...roundSlice(cleared),
+      shipment: roundSlice(clearedShipment),
+      refund: roundSlice(clearedRefund)
+    },
+    openDocuments: {
+      ...roundSlice(open),
+      shipment: roundSlice(openShipment),
+      refund: roundSlice(openRefund)
+    },
+    allShipmentDocuments: roundSlice(allShipment),
+    allRefundDocuments: roundSlice(allRefund),
+    clearedShipmentDocuments: roundSlice(clearedShipment),
+    clearedRefundDocuments: roundSlice(clearedRefund),
+    openShipmentDocuments: roundSlice(openShipment),
+    openRefundDocuments: roundSlice(openRefund),
     asOf: new Date().toISOString(),
     calendarDate: meta.calendarDate,
     createdByUser: meta.createdByUser,
-    filterDescription:
-      `CalendarDate(PostingDate)='${meta.calendarDate}', PostingKey in ('${postingKeys.join("','")}'), ` +
-      `Ledger='${ledger}', AccountingDocumentType='${documentType}', ` +
-      `AccountingDocCreatedByUser='${meta.createdByUser}'`
+    filterDescription: filterDescParts.join(', ')
   };
+}
+
+/**
+ * Determine if a line item row corresponds to a refund payment (PostingKey 11 or credit).
+ * Otherwise treated as a shipment payment (PostingKey 01 or debit).
+ *
+ * @param {object} row
+ * @returns {boolean}
+ */
+export function isRefundRow(row) {
+  const pk = String(row?.PostingKey || '').trim();
+  if (pk === '11') return true;
+  if (pk === '01') return false;
+  const dc = String(row?.DebitCreditCode || '').toUpperCase().trim();
+  if (dc === 'H') return true;
+  if (dc === 'S') return false;
+  return toNumber(row?.AmountInCompanyCodeCurrency ?? row?.AmountInTransactionCurrency) < 0;
 }
 
 /**
@@ -186,8 +307,11 @@ export function isEmptyClearingValue(value) {
 async function fetchAllPaymentDgKpiRows(config, filter) {
   const rows = [];
   let skip = 0;
+  const maxPages = Number(
+    config?.kpiMaxPages || process.env.S4_KPI_MAX_PAGES || process.env.S4_MAX_PAGES || MAX_PAGES
+  );
 
-  for (let page = 0; page < MAX_PAGES; page += 1) {
+  for (let page = 0; page < maxPages; page += 1) {
     const payload = await s4ODataGet({
       destinationName: config.destinationName,
       path: GL_LINE_ITEM_PATH,
@@ -196,7 +320,7 @@ async function fetchAllPaymentDgKpiRows(config, filter) {
         $select:
           'AccountingDocument,CompanyCode,FiscalYear,LedgerGLLineItem,' +
           'AmountInCompanyCodeCurrency,CompanyCodeCurrency,' +
-          'ClearingDate,ClearingAccountingDocument,ClearingDocFiscalYear,PostingDate',
+          'ClearingDate,ClearingAccountingDocument,ClearingDocFiscalYear,PostingDate,PostingKey',
         $filter: filter,
         $top: String(PAGE_SIZE),
         $skip: String(skip),
