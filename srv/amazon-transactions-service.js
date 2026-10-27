@@ -3,8 +3,28 @@
 import cds from '@sap/cds';
 import {
   listTransactionsWithShippingAddress,
-  listMissingTransactionsWithShippingAddress
+  listDeltaTransactionsWithShippingAddress,
+  listAmazonS4Exceptions,
+  listAmazonS4ExceptionKpis,
+  listFinancialEventGroups,
+  getStandardTransactions,
+  getServices,
+  resetServicesCache
 } from './lib/enrich/transaction-enricher.js';
+import {
+  sanitizeErrorMessage,
+  sanitizeErrorMessageForLog,
+  mapErrorToCds as sharedMapErrorToCds
+} from './lib/shared/error-mapping.js';
+
+export {
+  sanitizeErrorMessageForLog,
+  handleGetOrderShippingAddress,
+  handleListFinancialEventGroups,
+  requestFinancialEventGroupsParamsForLog,
+  handleStandardListTransactions,
+  requestStandardTransactionsParamsForLog
+};
 
 const LOG = cds.log('amazon-transactions');
 
@@ -20,12 +40,40 @@ export default class AmazonTransactionsService extends cds.ApplicationService {
       handleList(req, 'listTransactionsWithShippingAddress', listTransactionsWithShippingAddress)
     );
 
-    this.on('listMissingTransactionsWithShippingAddress', (req) =>
+    this.on('listDeltaTransactionsWithShippingAddress', (req) =>
       handleList(
         req,
-        'listMissingTransactionsWithShippingAddress',
-        listMissingTransactionsWithShippingAddress
+        'listDeltaTransactionsWithShippingAddress',
+        listDeltaTransactionsWithShippingAddress
       )
+    );
+
+    this.on('getAmazonS4Exceptions', (req) =>
+      handleExceptions(req, 'getAmazonS4Exceptions', listAmazonS4Exceptions)
+    );
+
+    this.on('getAmazonS4ExceptionKpis', (req) =>
+      handleExceptions(req, 'getAmazonS4ExceptionKpis', listAmazonS4ExceptionKpis)
+    );
+
+    this.on('checkConnections', (req) =>
+      handleCheckConnections(req)
+    );
+
+    this.on('getOrderShippingAddress', (req) =>
+      handleGetOrderShippingAddress(req)
+    );
+
+    this.on('listFinancialEventGroups', (req) =>
+      handleListFinancialEventGroups(req)
+    );
+
+    this.on('listTransactions', (req) =>
+      handleStandardListTransactions(req)
+    );
+
+    this.on('listTransaction', (req) =>
+      handleStandardListTransactions(req)
     );
 
     return super.init();
@@ -77,7 +125,7 @@ async function handleList(req, operationName, runner) {
       s4CreditMemos: addressMetrics?.s4CreditMemos,
       s4PaymentLookups: addressMetrics?.s4PaymentLookups,
       s4PaymentPosted: addressMetrics?.s4PaymentPosted,
-      missingCount: addressMetrics?.missingCount
+      deltaCount: addressMetrics?.deltaCount
     });
 
     return result;
@@ -88,6 +136,44 @@ async function handleList(req, operationName, runner) {
       statusCode: error.statusCode || 500,
       message: sanitizeErrorMessageForLog(error),
       addressMetrics: sanitizeMetricsForLog(addressMetrics)
+    });
+    return mapErrorToCds(req, error);
+  }
+}
+
+async function handleExceptions(req, operationName, runner) {
+  const params = req.data || {};
+  let metrics = null;
+  try {
+    const result = await runner(params, {
+      onMetrics: (value) => {
+        metrics = value;
+      }
+    });
+    LOG.info(`${operationName} completed`, {
+      request: requestParamsForLog(params),
+      calendarDate: result.calendarDate,
+      amountMismatchCount: result.amountMismatchCount,
+      missingOrderCount: result.missingOrderCount,
+      missingRefundCount: result.missingRefundCount,
+      salesOrderMismatchCount: result.salesOrderAmountMismatch?.count,
+      creditMemoMismatchCount: result.creditMemoAmountMismatch?.count,
+      exceptionCount: result.items?.length,
+      processTime: result.processTime,
+      timezone: result.timezone,
+      s4ShipmentRefs: metrics?.s4ShipmentRefs,
+      s4RefundRefs: metrics?.s4RefundRefs,
+      s4SalesOrders: metrics?.s4SalesOrders,
+      s4CreditMemos: metrics?.s4CreditMemos
+    });
+    return result;
+  } catch (error) {
+    LOG.error(`${operationName} failed`, {
+      request: requestParamsForLog(params),
+      code: error.code || 'UNEXPECTED_ERROR',
+      statusCode: error.statusCode || 500,
+      message: sanitizeErrorMessageForLog(error),
+      addressMetrics: sanitizeMetricsForLog(metrics)
     });
     return mapErrorToCds(req, error);
   }
@@ -105,32 +191,15 @@ export function sanitizeMetricsForLog(metrics) {
   };
 }
 
-/** Avoid logging S/4 response bodies / verbose upstream text. */
-export function sanitizeErrorMessageForLog(error) {
-  const code = error?.code || 'UNEXPECTED_ERROR';
-  if (
-    code === 'S4_API_ERROR' ||
-    code === 'S4_DESTINATION_MISSING' ||
-    code === 'S4_TLS_CONFIG_ERROR' ||
-    code === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
-    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
-    code === 'DEPTH_ZERO_SELF_SIGNED_CERT'
-  ) {
-    return code;
-  }
-  const message = String(error?.message || '');
-  if (/certificate|TLS|SSL|S\/4HANA \$batch/i.test(message)) {
-    return code;
-  }
-  return message.slice(0, 200) || code;
-}
 
 /** Request params for completion/error logs (omit undefined). */
 export function requestParamsForLog(params = {}) {
   const {
+    calendarDate,
     postedAfter,
     postedBefore,
     marketplaceId,
+    orderId,
     transactionStatus,
     relatedIdentifierName,
     relatedIdentifierValue,
@@ -143,9 +212,11 @@ export function requestParamsForLog(params = {}) {
   } = params;
   return Object.fromEntries(
     Object.entries({
+      calendarDate,
       postedAfter,
       postedBefore,
       marketplaceId,
+      orderId,
       transactionStatus,
       relatedIdentifierName,
       relatedIdentifierValue,
@@ -167,35 +238,309 @@ export function requestParamsForLog(params = {}) {
 }
 
 function mapErrorToCds(req, error) {
-  const status = error.statusCode || 500;
-  const code = error.code || 'UNEXPECTED_ERROR';
-
-  if (status === 400 || code === 'VALIDATION_ERROR') {
-    return req.error(400, error.message, code);
-  }
-  if (status === 401 || status === 403) {
-    return req.error(403, 'Not authorized to call Amazon SP-API.', code);
-  }
-  if (status === 429 || code === 'SP_API_RATE_LIMIT') {
-    return req.error(429, 'Amazon SP-API rate limit exceeded. Retry later.', code);
-  }
-  if (status === 504 || code === 'REPORT_TIMEOUT') {
-    return req.error(504, 'Amazon orders report was not ready in time. Retry later.', code);
-  }
-  if (code === 'S4_DESTINATION_MISSING' || code === 'S4_API_ERROR') {
-    return req.error(502, 'Upstream S/4HANA call failed.', code);
-  }
-  if (code === 'S4_TLS_CONFIG_ERROR') {
-    return req.error(502, 'Upstream S/4HANA TLS configuration is invalid.', code);
-  }
   if (
-    code === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
-    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
-    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
-    /certificate|TLS|SSL/i.test(error.message || '')
+    error?.code === 'LWA_TOKEN_ERROR' ||
+    error?.code === 'S4_DESTINATION_MISSING' ||
+    error?.code === 'S4_TLS_CONFIG_ERROR' ||
+    error?.statusCode === 401 ||
+    error?.statusCode === 403
   ) {
-    return req.error(502, 'Upstream S/4HANA TLS certificate validation failed.', code);
+    resetServicesCache();
+  }
+  return sharedMapErrorToCds(req, error, { upstreamName: 'Amazon SP-API' });
+}
+
+async function handleCheckConnections(_req) {
+  let amazonOk = false;
+  let amazonStatus = 'OK';
+  let amazonMsg = 'Connected to Amazon SP-API';
+  let amazonDetails = '';
+
+  let services;
+  try {
+    services = await getServices();
+    const token = await services.spApiClient.tokenManager.getAccessToken();
+    if (token) {
+      amazonOk = true;
+      amazonDetails = `Endpoint: ${services.config.spApi.endpoint} (Region: ${services.config.spApi.region})`;
+    } else {
+      amazonStatus = 'ERROR';
+      amazonMsg = 'Failed to obtain Amazon LWA token';
+    }
+  } catch (err) {
+    amazonStatus = 'ERROR';
+    amazonMsg = err.message || 'Amazon SP-API connection failed';
+    resetServicesCache();
   }
 
-  return req.error(502, 'Upstream Amazon SP-API call failed.', code);
+  let s4Ok = false;
+  let s4Status = 'OK';
+  let s4Msg = 'Connected to S/4HANA';
+  let s4Details = '';
+
+  try {
+    if (!services) {
+      services = await getServices();
+    }
+    // Real verification query hitting S/4
+    await services.s4SalesOrderApi.checkConnection();
+    s4Ok = true;
+    s4Details = `Destination: ${services.s4Config.destinationName}`;
+  } catch (err) {
+    s4Status = 'ERROR';
+    s4Msg = err.message || 'S/4HANA connection failed';
+  }
+
+  return {
+    amazon: {
+      connected: amazonOk,
+      status: amazonStatus,
+      message: amazonMsg,
+      details: amazonDetails
+    },
+    s4hana: {
+      connected: s4Ok,
+      status: s4Status,
+      message: s4Msg,
+      details: s4Details
+    },
+    allOk: amazonOk && s4Ok,
+    timestamp: new Date().toISOString()
+  };
 }
+
+async function handleGetOrderShippingAddress(req, servicesOverride = null) {
+  const orderId = String(req.data?.orderId || '').trim();
+  if (!orderId) {
+    return {
+      orderId: '',
+      shippingAddressStatus: 'UNAVAILABLE',
+      shippingAddressMessage: 'Order ID is required'
+    };
+  }
+
+  try {
+    const services = servicesOverride || await getServices();
+    const { config, spApiClient: client, ordersApi } = services;
+    const ordersPath = config?.spApi?.ordersPath || '/orders/2026-01-01/orders';
+
+    let rawAddress = null;
+    let orderStatus = 'UNAVAILABLE';
+    let orderMessage = 'Shipping address unavailable for this order';
+    let lastUpdateDate = null;
+
+    const hasAddressContent = (addr) => {
+      if (!addr || typeof addr !== 'object') return false;
+      return Object.values(addr).some(
+        (val) => val !== null && val !== undefined && String(val).trim() !== ''
+      );
+    };
+
+    try {
+      const response = await client.get(`${ordersPath}/${encodeURIComponent(orderId)}`, {
+        query: { includedData: ['RECIPIENT'] }
+      });
+      const order = response?.order || response?.payload?.order || response?.payload || response;
+      const candidateAddress =
+        order?.recipient?.deliveryAddress ||
+        order?.shippingAddress ||
+        order?.ShippingAddress ||
+        null;
+      if (hasAddressContent(candidateAddress)) {
+        rawAddress = candidateAddress;
+        orderStatus = 'RESOLVED';
+        orderMessage = '';
+      }
+      lastUpdateDate =
+        order?.lastUpdatedTime ||
+        order?.LastUpdatedTime ||
+        order?.lastUpdateDate ||
+        order?.LastUpdateDate ||
+        order?.lastUpdatedDate ||
+        order?.LastUpdatedDate ||
+        order?.lastUpdate ||
+        order?.LastUpdate ||
+        null;
+    } catch (apiErr) {
+      if (apiErr?.statusCode === 404) {
+        orderStatus = 'UNAVAILABLE';
+        orderMessage = 'Order not found in Amazon SP-API';
+      } else if (apiErr?.statusCode === 403) {
+        orderStatus = 'UNAVAILABLE';
+        orderMessage = 'Access denied — Direct-to-Consumer Shipping role required to view address';
+      } else {
+        orderStatus = 'ERROR';
+        orderMessage = apiErr.message || 'Error fetching order';
+      }
+    }
+
+    if (!rawAddress && ordersApi) {
+      // Fallback: try singleton ordersApi if direct lookup had alternative structure
+      try {
+        const { addresses } = await ordersApi.getShippingAddressesByOrderIds([orderId]);
+        const info = addresses?.get(orderId);
+        if (info?.address && hasAddressContent(info.address)) {
+          rawAddress = info.address;
+          orderStatus = 'RESOLVED';
+          orderMessage = '';
+        } else if (info?.status) {
+          orderStatus = info.status === 'RESOLVED' ? 'UNAVAILABLE' : info.status;
+          if (info.message) {
+            orderMessage = info.message;
+          }
+        }
+        if (info?.lastUpdatedTime || info?.LastUpdatedTime || info?.lastUpdateDate || info?.LastUpdateDate) {
+          lastUpdateDate =
+            info.lastUpdatedTime ||
+            info.LastUpdatedTime ||
+            info.lastUpdateDate ||
+            info.LastUpdateDate;
+        }
+      } catch (fallbackErr) {
+        // quiet fallback
+      }
+    }
+
+    const formattedLastUpdatePst = formatToPstString(lastUpdateDate);
+
+    if (!rawAddress || !hasAddressContent(rawAddress)) {
+      return {
+        orderId,
+        shippingAddressStatus: orderStatus === 'RESOLVED' ? 'UNAVAILABLE' : (orderStatus || 'UNAVAILABLE'),
+        shippingAddressMessage: orderMessage || 'Shipping address unavailable for this order',
+        lastUpdateDate: lastUpdateDate ? String(lastUpdateDate).trim() : null,
+        lastUpdateDatePst: formattedLastUpdatePst || null
+      };
+    }
+
+    return {
+      orderId,
+      shippingAddressStatus: 'RESOLVED',
+      shippingAddressMessage: '',
+      name: String(rawAddress.name ?? rawAddress.Name ?? '').trim(),
+      addressLine1: String(rawAddress.addressLine1 ?? rawAddress.AddressLine1 ?? '').trim(),
+      addressLine2: String(rawAddress.addressLine2 ?? rawAddress.AddressLine2 ?? '').trim(),
+      addressLine3: String(rawAddress.addressLine3 ?? rawAddress.AddressLine3 ?? '').trim(),
+      city: String(rawAddress.city ?? rawAddress.City ?? '').trim(),
+      county: String(rawAddress.county ?? rawAddress.County ?? '').trim(),
+      district: String(rawAddress.district ?? rawAddress.District ?? '').trim(),
+      stateOrRegion: String(rawAddress.stateOrRegion ?? rawAddress.StateOrRegion ?? '').trim(),
+      postalCode: String(rawAddress.postalCode ?? rawAddress.PostalCode ?? '').trim(),
+      countryCode: String(rawAddress.countryCode ?? rawAddress.CountryCode ?? '').trim(),
+      phone: String(rawAddress.phone ?? rawAddress.Phone ?? '').trim(),
+      addressType: String(rawAddress.addressType ?? rawAddress.AddressType ?? '').trim(),
+      lastUpdateDate: lastUpdateDate ? String(lastUpdateDate).trim() : null,
+      lastUpdateDatePst: formattedLastUpdatePst || null
+    };
+  } catch (err) {
+    LOG.error('getOrderShippingAddress failed', { orderId, error: err.message });
+    return {
+      orderId,
+      shippingAddressStatus: 'ERROR',
+      shippingAddressMessage: err.message || 'Failed to fetch shipping address',
+      lastUpdateDate: null,
+      lastUpdateDatePst: null
+    };
+  }
+}
+
+function formatToPstString(value) {
+  if (!value) return '';
+  try {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Los_Angeles',
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      })
+        .formatToParts(date)
+        .filter((p) => p.type !== 'literal')
+        .map((p) => [p.type, p.value])
+    );
+    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} PST`;
+  } catch {
+    return String(value);
+  }
+}
+
+async function handleListFinancialEventGroups(req, servicesOverride = null) {
+  const params = req.data || {};
+  try {
+    const result = await listFinancialEventGroups(params, servicesOverride);
+    LOG.info('listFinancialEventGroups completed', {
+      request: requestFinancialEventGroupsParamsForLog(params),
+      groupCount: result?.payload?.FinancialEventGroupList?.length ?? 0,
+      hasNextToken: Boolean(result?.payload?.NextToken)
+    });
+    return result;
+  } catch (error) {
+    LOG.error('listFinancialEventGroups failed', {
+      request: requestFinancialEventGroupsParamsForLog(params),
+      code: error.code || 'UNEXPECTED_ERROR',
+      statusCode: error.statusCode || 500,
+      message: sanitizeErrorMessageForLog(error)
+    });
+    return mapErrorToCds(req, error);
+  }
+}
+
+function requestFinancialEventGroupsParamsForLog(params = {}) {
+  const maxResults = params.MaxResultsPerPage ?? params.maxResultsPerPage;
+  const startedBefore =
+    params.FinancialEventGroupStartedBefore ?? params.financialEventGroupStartedBefore;
+  const startedAfter =
+    params.FinancialEventGroupStartedAfter ?? params.financialEventGroupStartedAfter;
+  const nextToken = params.NextToken ?? params.nextToken;
+  return Object.fromEntries(
+    Object.entries({
+      MaxResultsPerPage: maxResults,
+      FinancialEventGroupStartedBefore: startedBefore,
+      FinancialEventGroupStartedAfter: startedAfter,
+      hasNextToken: Boolean(nextToken)
+    }).filter(([, v]) => v !== undefined && v !== null && v !== '')
+  );
+}
+
+async function handleStandardListTransactions(req, servicesOverride = null) {
+  const params = req.data || {};
+  try {
+    const result = await getStandardTransactions(params, servicesOverride);
+    LOG.info('listTransactions completed', {
+      request: requestStandardTransactionsParamsForLog(params),
+      transactionCount: result?.payload?.transactions?.length ?? 0,
+      hasNextToken: Boolean(result?.payload?.nextToken)
+    });
+    return result;
+  } catch (error) {
+    LOG.error('listTransactions failed', {
+      request: requestStandardTransactionsParamsForLog(params),
+      code: error.code || 'UNEXPECTED_ERROR',
+      statusCode: error.statusCode || 500,
+      message: sanitizeErrorMessageForLog(error)
+    });
+    return mapErrorToCds(req, error);
+  }
+}
+
+function requestStandardTransactionsParamsForLog(params = {}) {
+  return Object.fromEntries(
+    Object.entries({
+      postedAfter: params.postedAfter,
+      postedBefore: params.postedBefore,
+      marketplaceId: params.marketplaceId,
+      transactionStatus: params.transactionStatus,
+      relatedIdentifierName: params.relatedIdentifierName,
+      relatedIdentifierValue: params.relatedIdentifierValue,
+      hasNextToken: Boolean(params.nextToken)
+    }).filter(([, v]) => v !== undefined && v !== null && v !== '')
+  );
+}
+
+

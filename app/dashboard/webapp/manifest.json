@@ -1,0 +1,93 @@
+{
+  "_version": "1.65.0",
+  "sap.app": {
+    "id": "amz.dashboard",
+    "type": "application",
+    "title": "Amazon Interface Dashboard",
+    "description": "SAP Analytics–style KPI dashboard for Amazon sales orders and credit memos",
+    "applicationVersion": {
+      "version": "1.0.0"
+    },
+    "dataSources": {
+      "s4hanaRemote": {
+        "uri": "/odata/v4/s4hana/",
+        "type": "OData",
+        "settings": {
+          "odataVersion": "4.0"
+        }
+      }
+    }
+  },
+  "sap.ui": {
+    "technology": "UI5",
+    "icons": {
+      "icon": "favicon.png",
+      "favIcon": "favicon.png"
+    },
+    "deviceTypes": {
+      "desktop": true,
+      "tablet": true,
+      "phone": true
+    }
+  },
+  "sap.ui5": {
+    "config": {
+      "dateDelayDays": 2
+    },
+    "rootView": {
+      "viewName": "amz.dashboard.view.App",
+      "type": "XML",
+      "id": "app",
+      "async": true
+    },
+    "dependencies": {
+      "minUI5Version": "1.120.0",
+      "libs": {
+        "sap.m": {},
+        "sap.f": {},
+        "sap.ui.core": {},
+        "sap.ui.layout": {},
+        "sap.ui.export": {}
+      }
+    },
+    "routing": {
+      "config": {
+        "routerClass": "sap.m.routing.Router",
+        "viewType": "XML",
+        "viewPath": "amz.dashboard.view",
+        "controlId": "app",
+        "controlAggregation": "pages",
+        "async": true
+      },
+      "routes": [
+        {
+          "pattern": "",
+          "name": "dashboard",
+          "target": "dashboard"
+        },
+        {
+          "pattern": "exceptions",
+          "name": "exceptions",
+          "target": "exceptions"
+        }
+      ],
+      "targets": {
+        "dashboard": {
+          "viewId": "dashboard",
+          "viewName": "Dashboard"
+        },
+        "exceptions": {
+          "viewId": "exceptions",
+          "viewName": "Exceptions"
+        }
+      }
+    },
+    "resources": {
+      "css": [
+        {
+          "uri": "css/style.css?v=20260929_kpi_border_v2"
+        }
+      ]
+    }
+  }
+}

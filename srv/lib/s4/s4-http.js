@@ -5,8 +5,12 @@
  * OData V2 $batch (multipart GET parts) with CSRF, plus SOAP RFC POST
  * for ZAMAZON_DOCUMENT_POSTING. OnPremise destinations need Connectivity.
  */
+import cds from '@sap/cds';
 import { getDestination } from '@sap-cloud-sdk/connectivity';
 import { executeHttpRequest } from '@sap-cloud-sdk/http-client';
+import { firstNonEmpty } from '../shared/first-non-empty.js';
+
+const LOG = cds.log('s4-http');
 
 /**
  * Run multiple OData GETs in one or more $batch POSTs.
@@ -76,7 +80,7 @@ export async function s4SoapPost(opts) {
   const destination = await resolveDestination(destinationName);
   const sapClient = resolveSapClient(destination);
   const rfcPath = normalizePath(path);
-  const csrf = await fetchCsrfToken(destination, rfcPath, timeoutMs);
+  const csrf = await getCachedCsrfToken(destination, rfcPath, timeoutMs);
 
   try {
     const response = await executeHttpRequest(
@@ -114,6 +118,200 @@ export async function s4SoapPost(opts) {
   } catch (error) {
     rethrowS4Error(error);
   }
+}
+
+/**
+ * GET a single S/4 OData resource; returns the JSON body as-is (V2 `d` / V4 `value`).
+ *
+ * Path must start with /sap/opu/odata/ (SSRF guard on the destination host).
+ *
+ * @param {{
+ *   destinationName: string,
+ *   path: string,
+ *   query?: string|Record<string, string|undefined>,
+ *   timeoutMs?: number
+ * }} opts
+ * @returns {Promise<unknown>}
+ */
+export async function s4ODataGet(opts) {
+  const {
+    destinationName,
+    path,
+    query,
+    timeoutMs = 120000,
+    accept
+  } = opts;
+
+  const odataPath = assertAllowedODataPath(path);
+  const destination = await resolveDestination(destinationName);
+  const sapClient = resolveSapClient(destination);
+  let queryObject = normalizeQuery(query);
+
+  // Translate CAP/OData V4 date literals to S/4 V2 datetime'…' in $filter.
+  if (queryObject.$filter) {
+    queryObject.$filter = toS4V2Filter(queryObject.$filter);
+  }
+  queryObject = sanitizeODataQueryForS4(queryObject);
+
+  const acceptHeader =
+    accept ||
+    (odataPath.includes('/$count') ? 'text/plain,application/json' : 'application/json');
+
+  // Retry when Gateway rejects an unknown $select property (release-dependent fields).
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const qs = serializeODataQuery({
+      ...(sapClient ? { 'sap-client': String(sapClient) } : {}),
+      ...queryObject
+    });
+    const url = qs ? `${odataPath}?${qs}` : odataPath;
+
+    try {
+      const response = await executeHttpRequest(
+        destination,
+        {
+          method: 'GET',
+          url,
+          headers: {
+            Accept: acceptHeader,
+            ...(sapClient ? { 'sap-client': String(sapClient) } : {})
+          },
+          timeout: timeoutMs
+        },
+        { fetchCsrfToken: false }
+      );
+
+      const status = response.status;
+      if (status < 200 || status >= 300) {
+        const err = new Error(`S/4HANA OData GET HTTP ${status}`);
+        err.code = 'S4_API_ERROR';
+        err.statusCode = status >= 400 && status < 600 ? status : 502;
+        err.response = response;
+        throw err;
+      }
+
+      return response.data ?? null;
+    } catch (error) {
+      const unknown = extractUnknownSelectSegment(error);
+      if (unknown && queryObject.$select) {
+        LOG.warn('Pruning unknown $select field from S/4 query and retrying', {
+          field: unknown,
+          attempt: attempt + 1,
+          odataPath
+        });
+        const next = removeSelectField(queryObject.$select, unknown);
+        if (next !== queryObject.$select) {
+          if (next) {
+            queryObject = { ...queryObject, $select: next };
+          } else {
+            const { $select, ...rest } = queryObject;
+            queryObject = rest;
+          }
+          continue;
+        }
+      }
+      rethrowS4Error(error);
+    }
+  }
+
+  const err = new Error('S/4HANA OData GET failed after $select retries');
+  err.code = 'S4_API_ERROR';
+  err.statusCode = 502;
+  throw err;
+}
+
+/**
+ * Drop CAP "select all" lists and fields known to be missing on some on-prem releases.
+ * @param {Record<string, string>} query
+ */
+export function sanitizeODataQueryForS4(query) {
+  const out = { ...query };
+  if (!out.$select) return out;
+
+  const drop = new Set([
+    'CreationTime' // not present on this system's A_SalesOrder / A_CreditMemoRequest
+  ]);
+  const fields = String(out.$select)
+    .split(',')
+    .map((s) => s.trim())
+    .filter((f) => f && !drop.has(f));
+
+  // CAP/OData console often $selects every modeled property; S/4 releases differ.
+  // Omitting $select returns the backend's native property set.
+  if (fields.length === 0 || fields.length > 25) {
+    LOG.warn('Dropping $select from S/4 query to use native backend property set', {
+      originalFieldCount: fields.length,
+      reason: fields.length === 0 ? 'EMPTY_SELECT' : 'EXCEEDS_MAX_SELECT_LIMIT'
+    });
+    delete out.$select;
+    return out;
+  }
+
+  out.$select = fields.join(',');
+  return out;
+}
+
+function extractUnknownSelectSegment(error) {
+  const body = error?.response?.data;
+  const text =
+    typeof body === 'string'
+      ? body
+      : body?.error?.message?.value ||
+        body?.error?.message ||
+        JSON.stringify(body || '');
+  const match = String(text).match(
+    /Resource not found for the segment '([^']+)'/i
+  );
+  return match ? match[1] : null;
+}
+
+function removeSelectField(select, field) {
+  return String(select || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((f) => f && f !== field)
+    .join(',');
+}
+
+/**
+ * Map OData V4 / quoted date filters to S/4 OData V2 datetime literals.
+ * Leaves existing datetime'…' / datetimeoffset'…' unchanged.
+ *
+ * @param {string} filter
+ * @returns {string}
+ */
+export function toS4V2Filter(filter) {
+  let text = String(filter || '');
+  if (!text) return text;
+
+  // SalesOrderDate eq '2026-09-01'  →  … eq datetime'2026-09-01T00:00:00'
+  text = text.replace(
+    /\b(eq|ne|gt|ge|lt|le)\s+'(\d{4}-\d{2}-\d{2})(T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?'/gi,
+    (_, op, day, time) =>
+      `${op} datetime'${day}${normalizeTimePart(time)}'`
+  );
+
+  // SalesOrderDate eq 2026-09-01  →  … eq datetime'2026-09-01T00:00:00'
+  text = text.replace(
+    /\b(eq|ne|gt|ge|lt|le)\s+(\d{4}-\d{2}-\d{2})(?!T|\d)(?!\s*')/gi,
+    (_, op, day) => `${op} datetime'${day}T00:00:00'`
+  );
+
+  // SalesOrderDate eq 2026-09-01T00:00:00Z  →  datetime'…'
+  text = text.replace(
+    /\b(eq|ne|gt|ge|lt|le)\s+(\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)(?!')/gi,
+    (_, op, ts) => `${op} datetime'${stripZulu(ts)}'`
+  );
+
+  return text;
+}
+
+function normalizeTimePart(time) {
+  if (!time) return 'T00:00:00';
+  return stripZulu(time.startsWith('T') ? time : `T${time}`);
+}
+
+function stripZulu(ts) {
+  return String(ts).replace(/Z$/i, '');
 }
 
 /**
@@ -287,7 +485,10 @@ export function splitEntityPath(path) {
 export function isProductionRuntime() {
   return (
     Boolean(process.env.VCAP_APPLICATION) ||
-    process.env.NODE_ENV === 'production'
+    Boolean(process.env.KUBERNETES_SERVICE_HOST) ||
+    Boolean(process.env.KYMA_NAMESPACE) ||
+    process.env.NODE_ENV === 'production' ||
+    process.env.CDS_ENV === 'production'
   );
 }
 
@@ -314,7 +515,7 @@ async function postBatch({
   queries,
   timeoutMs
 }) {
-  const csrf = await fetchCsrfToken(destination, serviceRootPath, timeoutMs);
+  const csrf = await getCachedCsrfToken(destination, serviceRootPath, timeoutMs);
   const boundary = `batch_${Date.now()}_${Math.random().toString(16).slice(2)}`;
   const relativeUrls = queries.map((query) => {
     const qs = serializeODataQuery(query);
@@ -365,6 +566,28 @@ async function postBatch({
   } catch (error) {
     rethrowS4Error(error);
   }
+}
+
+const CSRF_CACHE = new Map();
+const CSRF_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+export function resetCsrfTokenCache() {
+  CSRF_CACHE.clear();
+}
+
+async function getCachedCsrfToken(destination, serviceRootPath, timeoutMs) {
+  const destName = destination.name || destination.url || 'default';
+  const cacheKey = `${destName}:${serviceRootPath}`;
+  const cached = CSRF_CACHE.get(cacheKey);
+  const now = Date.now();
+  if (cached && now - cached.timestamp < CSRF_TTL_MS && cached.csrf?.token) {
+    return cached.csrf;
+  }
+  const csrf = await fetchCsrfToken(destination, serviceRootPath, timeoutMs);
+  if (csrf?.token) {
+    CSRF_CACHE.set(cacheKey, { csrf, timestamp: now });
+  }
+  return csrf;
 }
 
 async function fetchCsrfToken(destination, serviceRootPath, timeoutMs) {
@@ -475,9 +698,11 @@ function extractBoundary(contentType) {
   return match ? match[1] : null;
 }
 
-function rethrowS4Error(error) {
+/** @internal exported for tests */
+export function rethrowS4Error(error) {
   if (
     error.code === 'S4_API_ERROR' ||
+    error.code === 'S4_CONNECTIVITY_ERROR' ||
     error.code === 'S4_DESTINATION_MISSING' ||
     error.code === 'S4_TLS_CONFIG_ERROR' ||
     error.code === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
@@ -486,17 +711,72 @@ function rethrowS4Error(error) {
   ) {
     throw error;
   }
-  const causeCode = error.cause?.code || error.code;
-  const err = new Error('S/4HANA request failed');
-  err.code =
+
+  const causeCode =
+    error.cause?.code ||
+    error.code ||
+    error.cause?.cause?.code ||
+    error.rootCause?.code;
+  const causeMessage = String(
+    error.cause?.message || error.message || causeCode || ''
+  );
+
+  if (isConnectivityFailure(causeCode, causeMessage)) {
+    const err = new Error(
+      `S/4HANA host unreachable (${causeCode || 'network error'}). ` +
+        'For local runs, connect to the corporate network/VPN that can reach the destination URL; ' +
+        'on BTP use an OnPremise destination with Connectivity + Cloud Connector.'
+    );
+    err.code = 'S4_CONNECTIVITY_ERROR';
+    err.statusCode = 502;
+    err.cause = error;
+    throw err;
+  }
+
+  if (
     causeCode === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
     causeCode === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
     causeCode === 'DEPTH_ZERO_SELF_SIGNED_CERT'
-      ? causeCode
-      : 'S4_API_ERROR';
+  ) {
+    const err = new Error('S/4HANA TLS certificate validation failed');
+    err.code = causeCode;
+    err.statusCode = 502;
+    err.cause = error;
+    throw err;
+  }
+
+  const httpStatus = error.response?.status || error.status;
+  if (httpStatus && httpStatus >= 400) {
+    const err = new Error(`S/4HANA OData HTTP ${httpStatus}`);
+    err.code = 'S4_API_ERROR';
+    err.statusCode = httpStatus >= 400 && httpStatus < 600 ? httpStatus : 502;
+    err.cause = error;
+    throw err;
+  }
+
+  const err = new Error('S/4HANA request failed');
+  err.code = 'S4_API_ERROR';
   err.statusCode = 502;
   err.cause = error;
   throw err;
+}
+
+function isConnectivityFailure(code, message) {
+  const c = String(code || '');
+  if (
+    c === 'ETIMEDOUT' ||
+    c === 'ECONNREFUSED' ||
+    c === 'ENOTFOUND' ||
+    c === 'EHOSTUNREACH' ||
+    c === 'ENETUNREACH' ||
+    c === 'ECONNRESET' ||
+    c === 'EAI_AGAIN'
+  ) {
+    return true;
+  }
+  return /ETIMEDOUT|ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|getaddrinfo|socket hang up|network/i.test(
+    String(message || '')
+  );
 }
 
 function normalizePath(path) {
@@ -504,15 +784,55 @@ function normalizePath(path) {
   return path.startsWith('/') ? path : `/${path}`;
 }
 
-function isTrue(value) {
-  return String(value ?? '').toLowerCase() === 'true';
+function assertAllowedODataPath(path) {
+  const normalized = normalizePath(String(path || '').trim());
+  if (!normalized.startsWith('/sap/opu/odata/')) {
+    const err = new Error(
+      'S/4 OData path must start with /sap/opu/odata/ (absolute service path on the destination).'
+    );
+    err.code = 'VALIDATION_ERROR';
+    err.statusCode = 400;
+    throw err;
+  }
+  if (normalized.includes('..') || normalized.includes('\\')) {
+    const err = new Error('S/4 OData path is invalid.');
+    err.code = 'VALIDATION_ERROR';
+    err.statusCode = 400;
+    throw err;
+  }
+  return normalized;
 }
 
-function firstNonEmpty(...values) {
-  for (const value of values) {
-    if (value !== undefined && value !== null && String(value) !== '') {
-      return String(value);
+function normalizeQuery(query) {
+  if (!query) {
+    return {};
+  }
+  if (typeof query === 'object' && !Array.isArray(query)) {
+    return Object.fromEntries(
+      Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    );
+  }
+  const text = String(query).replace(/^\?/, '').trim();
+  if (!text) {
+    return {};
+  }
+  const params = {};
+  for (const part of text.split('&')) {
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    if (eq < 0) {
+      params[decodeURIComponent(part)] = '';
+      continue;
+    }
+    const key = decodeURIComponent(part.slice(0, eq));
+    const value = decodeURIComponent(part.slice(eq + 1));
+    if (key) {
+      params[key] = value;
     }
   }
-  return undefined;
+  return params;
+}
+
+function isTrue(value) {
+  return String(value ?? '').toLowerCase() === 'true';
 }

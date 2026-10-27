@@ -41,17 +41,57 @@ export class S4PaymentPostingApi {
    * @returns {Promise<Set<string>>} posted keys `${allocNmbr}|${refKey3}`
    */
   async findPostedKeys(lookups) {
+    const details = await this.checkLookups(lookups);
+    return new Set(details.filter((row) => row.posted).map((row) => paymentLookupKey(row.allocNmbr, row.refKey3)));
+  }
+
+  /**
+   * Run ZAMAZON_DOCUMENT_POSTING MODE=R and return one result per lookup
+   * with IT_RETURN fields (TYPE, MESSAGE, MESSAGE_V2) mapped by SERIAL_NUMBER.
+   *
+   * @param {Array<{ allocNmbr: string, refKey3: string }>} lookups
+   * @returns {Promise<Array<{
+   *   serialNumber: string,
+   *   allocNmbr: string,
+   *   refKey3: string,
+   *   type: string|null,
+   *   message: string|null,
+   *   messageV2: string|null,
+   *   posted: boolean
+   * }>>}
+   */
+  async checkLookups(lookups) {
     const rows = uniqueLookups(lookups);
     if (rows.length === 0) {
-      return new Set();
+      return [];
     }
 
     const config = this.#config || (await getS4Config());
     const batchSize = Math.max(1, Number(config.paymentRfcBatchSize) || 50);
-    const posted = new Set();
+    const concurrency = Math.max(1, Number(config.paymentRfcConcurrency) || 5);
 
-    for (let i = 0; i < rows.length; i += batchSize) {
-      const chunk = rows.slice(i, i + batchSize);
+    const cachedResults = [];
+    const uncachedRows = [];
+
+    for (const row of rows) {
+      const cached = getCachedPaymentDoc(row.allocNmbr, row.refKey3);
+      if (cached) {
+        cachedResults.push(cached);
+      } else {
+        uncachedRows.push(row);
+      }
+    }
+
+    if (uncachedRows.length === 0) {
+      return cachedResults;
+    }
+
+    const chunks = [];
+    for (let i = 0; i < uncachedRows.length; i += batchSize) {
+      chunks.push(uncachedRows.slice(i, i + batchSize));
+    }
+
+    const chunkResults = await mapConcurrent(chunks, concurrency, async (chunk) => {
       const items = chunk.map((row, index) => ({
         serial: String(index + 1).padStart(2, '0'),
         allocNmbr: row.allocNmbr,
@@ -73,20 +113,82 @@ export class S4PaymentPostingApi {
       }
 
       const returns = parsePaymentPostingReturns(xml);
-      const bySerial = new Map(items.map((item) => [normalizeSerial(item.serial), item]));
-      for (const ret of returns) {
-        if (!isDocumentAlreadyPosted(ret)) {
-          continue;
+      const bySerial = new Map(
+        returns.map((ret) => [normalizeSerial(ret.serialNumber), ret])
+      );
+
+      const chunkOutput = [];
+      for (const item of items) {
+        const ret = bySerial.get(normalizeSerial(item.serial));
+        const posted = ret ? isDocumentAlreadyPosted(ret) : false;
+        const res = {
+          serialNumber: item.serial,
+          allocNmbr: item.allocNmbr,
+          refKey3: item.refKey3,
+          type: ret?.type || null,
+          message: ret?.message || null,
+          messageV2: ret?.messageV2 || null,
+          posted
+        };
+        if (posted && res.messageV2) {
+          cachePostedPaymentDoc(item.allocNmbr, item.refKey3, res);
         }
-        const item = bySerial.get(normalizeSerial(ret.serialNumber));
-        if (item) {
-          posted.add(paymentLookupKey(item.allocNmbr, item.refKey3));
-        }
+        chunkOutput.push(res);
+      }
+      return chunkOutput;
+    });
+
+    return [...cachedResults, ...chunkResults.flat()];
+  }
+}
+
+const POSTED_DOC_CACHE = new Map();
+const MAX_POSTED_CACHE_SIZE = 50000;
+
+export function getCachedPaymentDoc(allocNmbr, refKey3) {
+  const key = paymentLookupKey(allocNmbr, refKey3);
+  return POSTED_DOC_CACHE.get(key) || null;
+}
+
+export function cachePostedPaymentDoc(allocNmbr, refKey3, result) {
+  if (!result || !result.posted || !result.messageV2) {
+    return;
+  }
+  if (POSTED_DOC_CACHE.size >= MAX_POSTED_CACHE_SIZE) {
+    const keysToEvict = Array.from(POSTED_DOC_CACHE.keys()).slice(
+      0,
+      Math.floor(MAX_POSTED_CACHE_SIZE * 0.2)
+    );
+    for (const k of keysToEvict) {
+      POSTED_DOC_CACHE.delete(k);
+    }
+  }
+  const key = paymentLookupKey(allocNmbr, refKey3);
+  POSTED_DOC_CACHE.set(key, result);
+}
+
+export function resetPaymentPostingCache() {
+  POSTED_DOC_CACHE.clear();
+}
+
+/**
+ * Concurrently process an array with an upper bound on in-flight promises.
+ * Preserves the original item order.
+ */
+async function mapConcurrent(items, concurrency, fn) {
+  const results = new Array(items.length);
+  let currentIndex = 0;
+  const workers = Array.from(
+    { length: Math.min(concurrency, items.length) },
+    async () => {
+      while (currentIndex < items.length) {
+        const idx = currentIndex++;
+        results[idx] = await fn(items[idx], idx);
       }
     }
-
-    return posted;
-  }
+  );
+  await Promise.all(workers);
+  return results;
 }
 
 export function paymentLookupKey(allocNmbr, refKey3) {

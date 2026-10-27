@@ -7,15 +7,18 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@sap-cloud-sdk/connectivity": "^4.8.0",
-    "@sap-cloud-sdk/http-client": "^4.8.0",
+    "@sap-cloud-sdk/connectivity": "^4.9.1",
+    "@sap-cloud-sdk/http-client": "^4.9.1",
     "@sap/cds": "^10",
     "@sap/xssec": "^4",
-    "compression": "^1.8.1"
+    "compression": "^1.8.2",
+    "dotenv": "^18.0.3"
   },
   "devDependencies": {
-    "@cap-js/sqlite": "^3",
-    "@sap/cds-dk": "^10"
+    "@cap-js/sqlite": "^3"
+  },
+  "overrides": {
+    "axios": "^1.20.0"
   },
   "scripts": {
     "start": "cds-serve",
@@ -33,7 +36,39 @@
           "kind": "xsuaa"
         }
       },
-      "application-logging": true
+      "application-logging": true,
+      "API_SALES_ORDER_SRV": {
+        "kind": "odata-v2",
+        "model": "srv/external/API_SALES_ORDER_SRV",
+        "[production]": {
+          "credentials": {
+            "destination": "S425_ODATA",
+            "path": "/sap/opu/odata/sap/API_SALES_ORDER_SRV"
+          }
+        },
+        "[development]": {
+          "credentials": {
+            "destination": "S425_ODATA_DEV",
+            "path": "/sap/opu/odata/sap/API_SALES_ORDER_SRV"
+          }
+        }
+      },
+      "API_CREDIT_MEMO_REQUEST_SRV": {
+        "kind": "odata-v2",
+        "model": "srv/external/API_CREDIT_MEMO_REQUEST_SRV",
+        "[production]": {
+          "credentials": {
+            "destination": "S425_ODATA",
+            "path": "/sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV"
+          }
+        },
+        "[development]": {
+          "credentials": {
+            "destination": "S425_ODATA_DEV",
+            "path": "/sap/opu/odata/sap/API_CREDIT_MEMO_REQUEST_SRV"
+          }
+        }
+      }
     }
   }
 }

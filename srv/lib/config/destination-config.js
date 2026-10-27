@@ -11,6 +11,7 @@
  */
 import { getDestination } from '@sap-cloud-sdk/connectivity';
 import { resolveTimezone } from '../enrich/timezone.js';
+import { firstNonEmptyFromObjects } from '../shared/first-non-empty.js';
 
 const REGION_ENDPOINTS = {
   NA: 'https://sellingpartnerapi-na.amazon.com',
@@ -35,7 +36,7 @@ export async function loadConfigFromDestination(
   }
 
   const props = destination.originalProperties || {};
-  const prop = (...keys) => firstNonEmpty(props, destination, keys);
+  const prop = (...keys) => firstNonEmptyFromObjects([props, destination], keys);
   const cfg = (key, fallback) => prop(key) || process.env[key] || fallback;
 
   const region = (
@@ -88,6 +89,10 @@ export async function loadConfigFromDestination(
         'SP_API_FINANCES_TRANSACTIONS_PATH',
         '/finances/2024-06-19/transactions'
       ),
+      financialEventGroupsPath: cfg(
+        'SP_API_FINANCIAL_EVENT_GROUPS_PATH',
+        '/finances/v0/financialEventGroups'
+      ),
       // Proactive getOrder cool-down: pause after N calls, wait ordersRetryWaitMs.
       // Real exhausted 429 resets the N-counter (see OrdersApi).
       maxOrdersCallsBeforeWait: Number(
@@ -123,20 +128,6 @@ export async function loadConfigFromDestination(
       }
     }
   };
-}
-
-function firstNonEmpty(props, destination, keys) {
-  for (const key of keys) {
-    const fromProps = props[key];
-    if (fromProps !== undefined && fromProps !== null && String(fromProps) !== '') {
-      return String(fromProps);
-    }
-    const fromDest = destination[key];
-    if (fromDest !== undefined && fromDest !== null && String(fromDest) !== '') {
-      return String(fromDest);
-    }
-  }
-  return undefined;
 }
 
 function normalizeEndpoint(url) {

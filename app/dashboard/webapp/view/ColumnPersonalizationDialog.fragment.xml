@@ -1,0 +1,190 @@
+<core:FragmentDefinition
+  xmlns="sap.m"
+  xmlns:core="sap.ui.core">
+  <Dialog
+    id="columnPersonalizationDialog"
+    title="Table Settings"
+    icon="sap-icon://action-settings"
+    contentWidth="38.5rem"
+    contentHeight="35rem"
+    verticalScrolling="false"
+    horizontalScrolling="false"
+    resizable="true"
+    draggable="true"
+    class="amzPersoDialog sapUiSizeCompact">
+    <customHeader>
+      <Bar>
+        <contentLeft>
+          <core:Icon src="sap-icon://action-settings" class="sapUiTinyMarginBegin amzPersoHeaderIcon" />
+          <Title text="Table Settings" level="H2" class="sapUiTinyMarginBegin" />
+        </contentLeft>
+        <contentRight>
+          <Button
+            icon="sap-icon://decline"
+            type="Transparent"
+            press=".onCancelColumnPersonalization"
+            tooltip="Close" />
+        </contentRight>
+      </Bar>
+    </customHeader>
+    <content>
+      <IconTabBar id="persoIconTabBar" expandable="false" applyContentPadding="false">
+        <items>
+          <!-- Tab 1: Column Selection -->
+          <IconTabFilter
+            key="COLUMNS"
+            text="Columns ({tablePerso>/visibleColumnCount}/{tablePerso>/totalColumnCount})"
+            icon="sap-icon://table-column">
+            <VBox class="amzPersoTabBody amzPersoColumnsTabBody">
+              <!-- Search & Quick Selection Controls -->
+              <Toolbar class="amzPersoToolbar" design="Transparent">
+                <SearchField
+                  width="13rem"
+                  placeholder="Search columns..."
+                  value="{tablePerso>/columnSearchTerm}"
+                  liveChange=".onSearchPersonalizationColumns" />
+                <ToolbarSpacer />
+                <Button
+                  text="Select All"
+                  type="Transparent"
+                  press=".onSelectAllColumns"
+                  tooltip="Select all columns" />
+                <Button
+                  text="Deselect All"
+                  type="Transparent"
+                  press=".onDeselectAllColumns"
+                  tooltip="Deselect all columns" />
+                <Button
+                  text="Reset"
+                  type="Transparent"
+                  press=".onResetColumnsToDefault"
+                  tooltip="Reset columns to default" />
+              </Toolbar>
+
+              <!-- Columns List with Checkboxes -->
+              <List
+                id="persoColumnsList"
+                items="{tablePerso>/columns}"
+                mode="None"
+                noDataText="No columns match the search"
+                class="amzPersoColumnsList sapUiTinyMarginTop">
+                <CustomListItem visible="{tablePerso>matchesSearch}" class="amzPersoListItem">
+                  <HBox alignItems="Center" justifyContent="SpaceBetween" class="sapUiSmallMarginBeginEnd sapUiTinyMarginTopBottom amzPersoListItemRow">
+                    <HBox alignItems="Center">
+                      <CheckBox
+                        selected="{tablePerso>visible}"
+                        select=".onColumnVisibilityChange"
+                        text="{tablePerso>label}"
+                        class="amzPersoCheckbox" />
+                    </HBox>
+                    <HBox alignItems="Center">
+                      <ObjectStatus
+                        text="{tablePerso>width}"
+                        state="Information"
+                        class="amzPersoWidthBadge sapUiSmallMarginEnd"
+                        tooltip="Configured Column Width" />
+                      <Button
+                        icon="{= ${tablePerso>visible} ? 'sap-icon://hide' : 'sap-icon://show' }"
+                        type="Transparent"
+                        press=".onToggleSingleColumnVisibility"
+                        tooltip="{= ${tablePerso>visible} ? 'Hide column' : 'Show column' }">
+                        <customData>
+                          <core:CustomData key="columnKey" value="{tablePerso>key}" />
+                        </customData>
+                      </Button>
+                    </HBox>
+                  </HBox>
+                </CustomListItem>
+              </List>
+            </VBox>
+          </IconTabFilter>
+
+          <!-- Tab 2: Column Width & Adjustment -->
+          <IconTabFilter
+            key="ADJUSTMENT"
+            text="Width &amp; Adjustment"
+            icon="sap-icon://dimension">
+            <VBox class="amzPersoTabBody amzPersoWidthsTabBody">
+              <MessageStrip
+                text="Interactive resizing is enabled. You can hover over column borders directly in the table and drag to resize, or double-click any border to auto-fit cell content."
+                type="Information"
+                showIcon="true"
+                class="sapUiSmallMarginBottom" />
+
+              <Title text="Width Layout Presets" level="H4" class="amzPersoSectionTitle sapUiTinyMarginBottom" />
+              <Toolbar class="amzPersoToolbar amzPersoPresetsToolbar" design="Transparent">
+                <Button
+                  text="Default Balanced (100%)"
+                  press=".onApplyDefaultWidths"
+                  tooltip="Restore standard balanced column widths summing to 100%" />
+                <Button
+                  text="Compact Density"
+                  press=".onApplyCompactWidths"
+                  tooltip="Set slim widths for maximum screen visibility" />
+                <Button
+                  text="Wide &amp; Spacious"
+                  press=".onApplyWideWidths"
+                  tooltip="Expand column widths with comfortable padding" />
+                <ToolbarSpacer />
+                <Button
+                  text="Auto-Fit Visible (100%)"
+                  type="Emphasized"
+                  press=".onRebalanceVisibleWidths"
+                  tooltip="Proportionally scale visible columns to fill exactly 100%" />
+              </Toolbar>
+
+              <Title text="Individual Column Widths" level="H4" class="amzPersoSectionTitle amzPersoWidthsTitle sapUiSmallMarginTop sapUiTinyMarginBottom" />
+              <List
+                id="persoWidthsList"
+                items="{tablePerso>/columns}"
+                class="amzPersoWidthsList">
+                <CustomListItem visible="{tablePerso>visible}" class="amzPersoListItem">
+                  <HBox alignItems="Center" justifyContent="SpaceBetween" class="sapUiSmallMarginBeginEnd sapUiTinyMarginTopBottom amzPersoListItemRow">
+                    <Text text="{tablePerso>label}" class="amzPersoColName" />
+                    <HBox alignItems="Center">
+                      <Input
+                        value="{tablePerso>width}"
+                        width="6.5rem"
+                        textAlign="End"
+                        change=".onCustomColumnWidthChange"
+                        placeholder="e.g. 10% or 8rem"
+                        tooltip="Enter custom width in % or rem">
+                        <customData>
+                          <core:CustomData key="columnKey" value="{tablePerso>key}" />
+                        </customData>
+                      </Input>
+                      <Button
+                        icon="sap-icon://reset"
+                        type="Transparent"
+                        press=".onResetSingleColumnWidth"
+                        tooltip="Reset this column to default width"
+                        class="sapUiTinyMarginBegin">
+                        <customData>
+                          <core:CustomData key="columnKey" value="{tablePerso>key}" />
+                        </customData>
+                      </Button>
+                    </HBox>
+                  </HBox>
+                </CustomListItem>
+              </List>
+            </VBox>
+          </IconTabFilter>
+        </items>
+      </IconTabBar>
+    </content>
+    <buttons>
+      <Button
+        text="Reset All"
+        type="Transparent"
+        press=".onResetColumnPersonalization"
+        tooltip="Reset all columns selection and widths to default" />
+      <Button
+        text="OK"
+        type="Emphasized"
+        press=".onConfirmColumnPersonalization" />
+      <Button
+        text="Cancel"
+        press=".onCancelColumnPersonalization" />
+    </buttons>
+  </Dialog>
+</core:FragmentDefinition>

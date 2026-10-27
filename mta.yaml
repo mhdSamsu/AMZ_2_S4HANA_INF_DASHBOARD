@@ -17,7 +17,7 @@ modules:
     parameters:
       instances: 1
       buildpack: nodejs_buildpack
-      memory: 2048M
+      memory: 4096M
       disk-quota: 1024M
     build-parameters:
       builder: npm-ci
@@ -35,11 +35,40 @@ modules:
       # Amazon SP-API resource paths (no host — host comes from Destination URL)
       SP_API_ORDERS_PATH: /orders/2026-01-01/orders
       SP_API_FINANCES_TRANSACTIONS_PATH: /finances/2024-06-19/transactions
+      SP_API_FINANCIAL_EVENT_GROUPS_PATH: /finances/v0/financialEventGroups
       SP_API_CREATE_REPORT_PATH: /reports/2021-06-30/reports
       SP_API_REPORT_DOCUMENT_PATH: /reports/2021-06-30/documents
       SP_API_ORDERS_MAX_CALLS_BEFORE_WAIT: 600
       # S/4HANA OData via destination S425_ODATA
       S4_DESTINATION: S425_ODATA
+      S4_KPI_MAX_PAGES: 100
+      XML_ACCEPT_FULL: true
+
+  # SAPUI5 Amazon Interface Dashboard (standalone App Router)
+  - name: OTC_I011_AMZ_Transactions_Enricher-app
+    type: approuter.nodejs
+    path: app/dashboard
+    parameters:
+      memory: 512M
+      disk-quota: 1024M
+      keep-existing-routes: true
+    build-parameters:
+      builder: npm
+      ignore:
+        - node_modules/
+    requires:
+      - name: srv-api
+        group: destinations
+        properties:
+          name: srv-api
+          url: ~{srv-url}
+          forwardAuthToken: true
+          timeout: 600000
+      - name: OTC_I011_AMZ_Transactions_Enricher-auth
+    provides:
+      - name: app-api
+        properties:
+          app-url: ${default-url}
 
 resources:
   - name: OTC_I011_AMZ_Transactions_Enricher-auth

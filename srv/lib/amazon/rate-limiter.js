@@ -1,5 +1,7 @@
 'use strict';
 
+import { sleep } from '../shared/sleep.js';
+
 /**
  * Client-side token-bucket limiter aligned with SP-API usage plans.
  * Used by Reports create/poll/document calls. Orders getOrder currently relies
@@ -55,8 +57,4 @@ export class TokenBucketRateLimiter {
     this.#tokens = Math.min(this.#burst, this.#tokens + elapsedSec * this.#ratePerSecond);
     this.#lastRefillMs = now;
   }
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

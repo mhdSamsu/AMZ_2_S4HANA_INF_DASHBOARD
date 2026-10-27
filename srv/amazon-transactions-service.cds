@@ -5,7 +5,7 @@
  *
  * Operations:
  * - listTransactionsWithShippingAddress — all Finances rows; address when ORDER_ID
- * - listMissingTransactionsWithShippingAddress — same shape, but only rows
+ * - listDeltaTransactionsWithShippingAddress — same shape, but only rows
  *   not yet in S/4 (Sales Order Customer Ref; Released shipments also need
  *   ZAMAZON_DOCUMENT_POSTING; Refunds match Credit Memo PurchaseOrderByCustomer)
  *
@@ -34,9 +34,20 @@ service AmazonTransactionsService @(
     orderId                 : String;
     shippingAddressStatus   : String; // RESOLVED | NOT_APPLICABLE | UNAVAILABLE | ERROR
     shippingAddressMessage  : String;
+    name                    : String;
+    addressLine1            : String;
+    addressLine2            : String;
+    addressLine3            : String;
     city                    : String;
+    county                  : String;
+    district                : String;
     stateOrRegion           : String;
+    postalCode              : String;
     countryCode             : String;
+    phone                   : String;
+    addressType             : String;
+    lastUpdateDate          : String;
+    lastUpdateDatePst       : String;
   }
 
   type CurrencyAmount {
@@ -249,24 +260,185 @@ service AmazonTransactionsService @(
   /**
    * Same parameters and response as listTransactionsWithShippingAddress.
    * Compares Amazon Shipment / Refund rows to S/4HANA and returns
-   * only transactions that are not yet posted (for delayed Finances catch-up).
+   * only transactions that are not yet posted (for delta Finances catch-up).
    *
    * Match rules:
    *   Released Shipment — Sales Order Customer Reference = OrderID-ShipmentID;
    *     if the sales order exists, ZAMAZON_DOCUMENT_POSTING MODE=R
    *     (ALLOC_NMBR = Order ID without dashes, REF_KEY_3 = SHIPMENT_ID).
-   *     Keep when sales order or payment document is missing; drop when both exist.
+   *     Keep when sales order or payment document does not exist; drop when both exist.
    *   Other Shipment — Sales Order Customer Reference only.
    *   Released Refund — Credit Memo PurchaseOrderByCustomer = REFUND_ID;
    *     if the credit memo exists, ZAMAZON_DOCUMENT_POSTING MODE=R
    *     (ALLOC_NMBR = Order ID without dashes, REF_KEY_3 = compact PostedDate).
-   *     Keep when credit memo or payment document is missing; drop when both exist.
+   *     Keep when credit memo or payment document does not exist; drop when both exist.
    *   Other Refund — Credit Memo PurchaseOrderByCustomer = REFUND_ID only.
    *
    * Requires scope AmazonTransactions.S4Reconcile.Read (S/4 OData via destination).
    */
+  type AmazonS4ExceptionRow {
+    category          : String;
+    categoryLabel     : String;
+    transactionType   : String;
+    transactionId     : String;
+    orderId           : String;
+    documentId        : String;
+    amazonAmount      : Decimal(15, 2);
+    s4Amount          : Decimal(15, 2);
+    currency          : String(3);
+    transactionStatus : String;
+    postedDate        : String;
+    s4Document        : String;
+    s4PaymentDocument : String;
+    s4DocumentDate    : String;
+    finEventGroup     : String;
+    settlement        : String;
+    accountType       : String;
+    overallSDProcessStatus : String;
+    shippingAddress   : ShippingAddress;
+  }
+
+  type AmazonS4ExceptionKpiSlice {
+    count        : Integer;
+    totalAmount  : Decimal(15, 2);
+    amazonAmount : Decimal(15, 2);
+    s4Amount     : Decimal(15, 2);
+    difference   : Decimal(15, 2);
+    currency     : String(3);
+  }
+
+  type ConnectionStatus {
+    connected : Boolean;
+    status    : String; // OK | ERROR
+    message   : String;
+    details   : String;
+  }
+
+  type HealthCheckResult {
+    amazon    : ConnectionStatus;
+    s4hana    : ConnectionStatus;
+    allOk     : Boolean;
+    timestamp : Timestamp;
+  }
+
+  type AmazonS4ExceptionsResult {
+    orderId                                 : String;
+    calendarDate                            : String;
+    marketplaceId                           : String;
+    timezone                                : String;
+    postedAfter                             : String;
+    postedBefore                            : String;
+    amountMismatchCount                     : Integer;
+    missingOrderCount                       : Integer;
+    missingRefundCount                      : Integer;
+    blockedOrderCount                       : Integer;
+    blockedRefundCount                      : Integer;
+    matchedCount                            : Integer;
+    totalCount                              : Integer;
+    items                                   : many AmazonS4ExceptionRow;
+    processStart                            : String;
+    processEnd                              : String;
+    processTime                             : String;
+    releasedShipment                        : AmazonS4ExceptionKpiSlice;
+    deferredShipment                        : AmazonS4ExceptionKpiSlice;
+    deferredReleasedShipment                : AmazonS4ExceptionKpiSlice;
+    salesOrderAmountMismatch                : AmazonS4ExceptionKpiSlice;
+    missingSalesOrder                       : AmazonS4ExceptionKpiSlice;
+    sapReleasedOrders                       : AmazonS4ExceptionKpiSlice;
+    sapDeferredOrders                       : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOrders               : AmazonS4ExceptionKpiSlice;
+    sapReleasedCompletedOrders              : AmazonS4ExceptionKpiSlice;
+    sapDeferredCompletedOrders              : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCompletedOrders      : AmazonS4ExceptionKpiSlice;
+    sapReleasedOpenOrders                   : AmazonS4ExceptionKpiSlice;
+    sapDeferredOpenOrders                   : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOpenOrders           : AmazonS4ExceptionKpiSlice;
+    releasedRefund                          : AmazonS4ExceptionKpiSlice;
+    deferredRefund                          : AmazonS4ExceptionKpiSlice;
+    deferredReleasedRefund                  : AmazonS4ExceptionKpiSlice;
+    sapReleasedCreditMemos                  : AmazonS4ExceptionKpiSlice;
+    sapDeferredCreditMemos                  : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCreditMemos          : AmazonS4ExceptionKpiSlice;
+    sapReleasedCompletedCreditMemos         : AmazonS4ExceptionKpiSlice;
+    sapDeferredCompletedCreditMemos         : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCompletedCreditMemos : AmazonS4ExceptionKpiSlice;
+    sapReleasedOpenCreditMemos              : AmazonS4ExceptionKpiSlice;
+    sapDeferredOpenCreditMemos              : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOpenCreditMemos      : AmazonS4ExceptionKpiSlice;
+    creditMemoAmountMismatch                : AmazonS4ExceptionKpiSlice;
+    missingCreditMemo                       : AmazonS4ExceptionKpiSlice;
+  }
+
+  /**
+   * One calendar day of Amazon Shipment/Refund vs S/4 exceptions:
+   * missing sales order, missing credit memo, amount mismatch, or blocked documents.
+   * Can also query a live transaction record across systems by orderId.
+   * Requires AmazonTransactions.S4Reconcile.Read.
+   */
   @(requires: 'AmazonTransactions.S4Reconcile.Read')
-  function listMissingTransactionsWithShippingAddress(
+  function getAmazonS4Exceptions(
+    calendarDate     : String,
+    marketplaceId    : String,
+    timezone         : String,
+    postedAfter      : String,
+    postedBefore     : String,
+    transactionTypes : String,
+    orderId          : String
+  ) returns AmazonS4ExceptionsResult;
+
+  type AmazonS4ExceptionKpisResult {
+    calendarDate                            : String;
+    marketplaceId                           : String;
+    timezone                                : String;
+    postedAfter                             : String;
+    postedBefore                            : String;
+    processTime                             : String;
+    releasedShipment                        : AmazonS4ExceptionKpiSlice;
+    deferredShipment                        : AmazonS4ExceptionKpiSlice;
+    deferredReleasedShipment                : AmazonS4ExceptionKpiSlice;
+    salesOrderAmountMismatch                : AmazonS4ExceptionKpiSlice;
+    missingSalesOrder                       : AmazonS4ExceptionKpiSlice;
+    sapReleasedOrders                       : AmazonS4ExceptionKpiSlice;
+    sapDeferredOrders                       : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOrders               : AmazonS4ExceptionKpiSlice;
+    sapReleasedCompletedOrders              : AmazonS4ExceptionKpiSlice;
+    sapDeferredCompletedOrders              : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCompletedOrders      : AmazonS4ExceptionKpiSlice;
+    sapReleasedOpenOrders                   : AmazonS4ExceptionKpiSlice;
+    sapDeferredOpenOrders                   : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOpenOrders           : AmazonS4ExceptionKpiSlice;
+    releasedRefund                          : AmazonS4ExceptionKpiSlice;
+    deferredRefund                          : AmazonS4ExceptionKpiSlice;
+    deferredReleasedRefund                  : AmazonS4ExceptionKpiSlice;
+    sapReleasedCreditMemos                  : AmazonS4ExceptionKpiSlice;
+    sapDeferredCreditMemos                  : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCreditMemos          : AmazonS4ExceptionKpiSlice;
+    sapReleasedCompletedCreditMemos         : AmazonS4ExceptionKpiSlice;
+    sapDeferredCompletedCreditMemos         : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedCompletedCreditMemos : AmazonS4ExceptionKpiSlice;
+    sapReleasedOpenCreditMemos              : AmazonS4ExceptionKpiSlice;
+    sapDeferredOpenCreditMemos              : AmazonS4ExceptionKpiSlice;
+    sapDeferredReleasedOpenCreditMemos      : AmazonS4ExceptionKpiSlice;
+    creditMemoAmountMismatch                : AmazonS4ExceptionKpiSlice;
+    missingCreditMemo                       : AmazonS4ExceptionKpiSlice;
+  }
+
+  /**
+   * Dashboard KPI 4: amount-mismatch count + Amazon amount
+   * for shipments (sales orders) and refunds (credit memos).
+   */
+  @(requires: 'AmazonTransactions.S4Reconcile.Read')
+  function getAmazonS4ExceptionKpis(
+    calendarDate     : String,
+    marketplaceId    : String,
+    timezone         : String,
+    postedAfter      : String,
+    postedBefore     : String,
+    transactionTypes : String
+  ) returns AmazonS4ExceptionKpisResult;
+
+  @(requires: 'AmazonTransactions.S4Reconcile.Read')
+  function listDeltaTransactionsWithShippingAddress(
     postedAfter            : String,
     postedBefore           : String,
     marketplaceId          : String,
@@ -280,4 +452,132 @@ service AmazonTransactionsService @(
     responseDetail         : String
   ) returns ListTransactionsResult;
 
+  /**
+   * Pre-flight health check to verify Amazon SP-API and S/4HANA connectivity
+   * before running dashboard KPI or exception queries.
+   */
+  function checkConnections() returns HealthCheckResult;
+
+  /**
+   * On-demand shipping address lookup for an individual order ID in the Exception table.
+   */
+  function getOrderShippingAddress(
+    orderId : String
+  ) returns ShippingAddress;
+
+  type FinancialEventGroupCurrency {
+    CurrencyCode   : String;
+    CurrencyAmount : Decimal(15, 2);
+  }
+
+  @open
+  type FinancialEventGroup {
+    FinancialEventGroupId    : String;
+    ProcessingStatus         : String;
+    FundTransferStatus       : String;
+    OriginalTotal            : FinancialEventGroupCurrency;
+    ConvertedTotal           : FinancialEventGroupCurrency;
+    FundTransferDate         : String;
+    TraceId                  : String;
+    AccountTail              : String;
+    BeginningBalance         : FinancialEventGroupCurrency;
+    FinancialEventGroupStart : String;
+    FinancialEventGroupEnd   : String;
+  }
+
+  @open
+  type ListFinancialEventGroupsPayload {
+    NextToken               : String;
+    FinancialEventGroupList : many FinancialEventGroup;
+  }
+
+  @open
+  type SpApiError {
+    code    : String;
+    message : String;
+    details : String;
+  }
+
+  @open
+  type ListFinancialEventGroupsResponse {
+    payload : ListFinancialEventGroupsPayload;
+    errors  : many SpApiError;
+  }
+
+  /**
+   * Amazon SP-API Finances v0 — listFinancialEventGroups.
+   * Standard request:
+   *   MaxResultsPerPage (integer 1..100, default 10)
+   *   FinancialEventGroupStartedBefore (ISO 8601 date-time)
+   *   FinancialEventGroupStartedAfter (ISO 8601 date-time)
+   *   NextToken (string)
+   * Standard response: ListFinancialEventGroupsResponse
+   * Reference: https://developer-docs.amazon/sp-api/reference/listfinancialeventgroups
+   */
+  function listFinancialEventGroups(
+    MaxResultsPerPage                : Integer,
+    FinancialEventGroupStartedBefore : String,
+    FinancialEventGroupStartedAfter  : String,
+    NextToken                        : String
+  ) returns ListFinancialEventGroupsResponse;
+
+  @open
+  type StandardTransaction {
+    sellingPartnerMetadata : SellingPartnerMetadata;
+    relatedIdentifiers     : many RelatedIdentifier;
+    transactionType        : String;
+    transactionId          : String;
+    transactionStatus      : String;
+    description            : String;
+    postedDate             : Timestamp;
+    totalAmount            : CurrencyAmount;
+    marketplaceDetails     : MarketplaceDetails;
+    items                  : many TransactionItem;
+    contexts               : many TransactionContext;
+    breakdowns             : many Breakdown;
+  }
+
+  @open
+  type TransactionsPayload {
+    nextToken    : String;
+    transactions : many StandardTransaction;
+  }
+
+  @open
+  type ListTransactionsResponse {
+    payload : TransactionsPayload;
+    errors  : many SpApiError;
+  }
+
+  /**
+   * Standard Amazon SP-API Finances v2024-06-19 — listTransactions.
+   * Direct pass-through of Amazon SP-API transactions without enrichment.
+   * Standard query parameters:
+   *   postedAfter, postedBefore, marketplaceId, transactionStatus,
+   *   relatedIdentifierName, relatedIdentifierValue, nextToken
+   * Standard response: ListTransactionsResponse ({ payload: { transactions, nextToken } })
+   * Reference: https://developer-docs.amazon.com/sp-api/docs/finances-api-v2024-06-19-reference
+   */
+  function listTransactions(
+    postedAfter            : String,
+    postedBefore           : String,
+    marketplaceId          : String,
+    transactionStatus      : String,
+    relatedIdentifierName  : String,
+    relatedIdentifierValue : String,
+    nextToken              : String
+  ) returns ListTransactionsResponse;
+
+  function listTransaction(
+    postedAfter            : String,
+    postedBefore           : String,
+    marketplaceId          : String,
+    transactionStatus      : String,
+    relatedIdentifierName  : String,
+    relatedIdentifierValue : String,
+    nextToken              : String
+  ) returns ListTransactionsResponse;
+
 }
+
+

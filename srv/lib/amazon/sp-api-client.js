@@ -1,6 +1,8 @@
 'use strict';
 
 import cds from '@sap/cds';
+import { sleep } from '../shared/sleep.js';
+import { AppError } from '../shared/app-error.js';
 
 /**
  * Thin SP-API HTTP client.
@@ -32,17 +34,22 @@ export class SpApiClient {
     this.#timeoutMs = timeoutMs;
   }
 
+  get tokenManager() {
+    return this.#tokenManager;
+  }
+
   /**
    * @param {string} path
    * @param {{
    *   query?: object,
    *   maxRetries?: number,
    *   retryWaitMs?: number,
-   *   retryLogContext?: object|(() => object)
+   *   retryLogContext?: object|(() => object),
+   *   onRetry?: (info: { attempt: number, status: number, waitMs: number }) => void
    * }} [options]
    */
-  async get(path, { query, maxRetries, retryWaitMs, retryLogContext } = {}) {
-    return this.#request('GET', path, { query, maxRetries, retryWaitMs, retryLogContext });
+  async get(path, { query, maxRetries, retryWaitMs, retryLogContext, onRetry } = {}) {
+    return this.#request('GET', path, { query, maxRetries, retryWaitMs, retryLogContext, onRetry });
   }
 
   /**
@@ -52,14 +59,15 @@ export class SpApiClient {
    *   query?: object,
    *   maxRetries?: number,
    *   retryWaitMs?: number,
-   *   retryLogContext?: object|(() => object)
+   *   retryLogContext?: object|(() => object),
+   *   onRetry?: (info: { attempt: number, status: number, waitMs: number }) => void
    * }} [options]
    */
-  async post(path, body, { query, maxRetries, retryWaitMs, retryLogContext } = {}) {
-    return this.#request('POST', path, { query, body, maxRetries, retryWaitMs, retryLogContext });
+  async post(path, body, { query, maxRetries, retryWaitMs, retryLogContext, onRetry } = {}) {
+    return this.#request('POST', path, { query, body, maxRetries, retryWaitMs, retryLogContext, onRetry });
   }
 
-  async #request(method, path, { query, body, maxRetries, retryWaitMs, retryLogContext } = {}) {
+  async #request(method, path, { query, body, maxRetries, retryWaitMs, retryLogContext, onRetry } = {}) {
     const url = new URL(`${this.#endpoint}${path}`);
     if (query) {
       for (const [key, value] of Object.entries(query)) {
@@ -123,7 +131,7 @@ export class SpApiClient {
         const retryable = response.status === 429 || response.status >= 500;
         // attempt 1 = first try; retries = additional attempts after failure
         if (!retryable || attempt > retries) {
-          throw Object.assign(new Error(`SP-API ${method} ${path} failed`), {
+          throw new AppError(`SP-API ${method} ${path} failed`, {
             statusCode: response.status,
             code: response.status === 429 ? 'SP_API_RATE_LIMIT' : 'SP_API_ERROR',
             details: data?.errors || data,
@@ -149,6 +157,14 @@ export class SpApiClient {
           });
         }
 
+        if (typeof onRetry === 'function') {
+          try {
+            onRetry({ attempt, status: response.status, waitMs });
+          } catch {
+            // Callback failure should not break retry flow
+          }
+        }
+
         await sleep(waitMs);
       } catch (error) {
         if (
@@ -159,13 +175,21 @@ export class SpApiClient {
           throw error;
         }
         if (attempt > retries) {
-          throw Object.assign(new Error(`SP-API ${method} ${path} network failure`), {
+          throw new AppError(`SP-API ${method} ${path} network failure`, {
             statusCode: 503,
             code: 'SP_API_NETWORK_ERROR',
             cause: error
           });
         }
-        await sleep(backoffMs(attempt, 0, null, retryWaitMs));
+        const networkWaitMs = backoffMs(attempt, 0, null, retryWaitMs);
+        if (typeof onRetry === 'function') {
+          try {
+            onRetry({ attempt, status: 0, waitMs: networkWaitMs });
+          } catch {
+            // Callback failure should not break retry flow
+          }
+        }
+        await sleep(networkWaitMs);
       } finally {
         clearTimeout(timer);
       }
@@ -225,10 +249,6 @@ function parseRetryAfterMs(retryAfterHeader) {
     return Math.max(0, when - Date.now());
   }
   return null;
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Merge optional caller fields into 429 retry logs (e.g. Orders success counts). */

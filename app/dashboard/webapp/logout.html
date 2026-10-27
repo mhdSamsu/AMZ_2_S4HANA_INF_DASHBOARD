@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <title>Logged Out · Amazon Interface Dashboard · Nordic Naturals</title>
+  <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAdCAYAAADLnm6HAAAEnElEQVR4AZxWS2hcVRj+/nvnhj50IbS0uBBBkyag4iIh5tFUQRQsGKl01ahgN1YstYIdUHHXQCrYimJBEIRYXJQGK1pwpa2dxJCATzBNFXRnMeqqqeTOzPH7zp073HllJhnOfx7/8zv/f865E6DNz32LXW4xWnbzuaE2qpsStwVgD+EGHD5HYLNuIXxiU1HWMWoLwNuW3Xk/IriQjK17Zay1tFHSGYCw+EPFdEtlbD2EUb61sFHSEQDrx2rFdKUyNh14Vj5uKliH2REAb2+4znGa1LT54A6HkOg11WnGrAJoWzvnPgJc0wxUg/sI9pUfOuyqAJCLDriF6C9SgQ6PuEVsy/qwgeIkzP7N8jT3N0M71wLudetfW/LTDrsqAOuPz3KHs7Qb5rV7H4i+b8hKMZ5xi129nvg+UBcoE5ThHMpu2IP0zM67IKtKB+PgLsj7jyC6EeY+4Nw3ZuZthNGfcO4XT2H0OzO1jACPEPyEDRbnvOIGuxoAsiWISZTiuz0Qsz5lgYF0uo9LnqEtHiTsJMEVMvyWU/mqFzYAkIJePwHhznq468cY6JD469AwQR5pJfclW8hdRJg7XK/TFECNkuHxmnWyOK2aQ7VP1uqrGWJGnnEMSFDLbiFyvmSwYVjxjBSz1B6Aw5dZg8p8MK091zq4rBju4BwMqnK9AJgy143ktwKzvZkHLeGybwrAp4xfP/8FtJjvf3k/dRWIjnCd83mVqHJVe7hWm9aaZZuwgXiEtJVB+5Qpzndai+tZA0ABmbJbPmWBzSKwgyjidnkHyicTR3EPx1ecvowu+oOyHdDrZ/Eb9TtU0Ha3owrAO1RQgB8c9xks3q5AyYEsXQKCRwnOkfRYOa6/qAQ/B8QP1genrKMWKLDjgak4BHfzItM7Xu9QYASKmXgOwLMc9/O67rb+eKJel/KOWwC9ZLAdgHZtfXR4tpW19WPVBkqXCGbaj/qz0kq5E/7eV/cFqhEd8tAUueuNveM1MegMo/kPMZK/7Gk0fwbi1ShlFiMnXoIF/1TPQEYEDL62yxtLSY5EmsuhZFllrRXUBToTz7OEY56AY3DB1wS1BNmO5e+HaOTEAUjf7F5cmfopyPryCtpFVPrZG5u9S/kxT5rLoWQj+U+97tDxrcgVDyIov4k4vIe0mzfoaThcoU3a9kC2ZfwIkdkFGL7D1amXpZAAkCPtsow5Mp8k/U26RrpJqm876GDcOwu6PkExdx7fvHUZ85M3PBVOzaAwtQ9Wfhi1QORnhQCPpsGV6QRAEB2m4FcEGKJwJ6nXk3bl3FFarpAam2EcUek3KMX1UoESkAAPeDACFIf3oXDqPa+qcnTFvQkAMUWsiRemnXYlfmntLgIUkFSSHbdDKVZd5TQr0Vw+BUYkf+LpHJRctzKXABBzPZo7fcsjj0PWGBebqhrGoBoLiAKorFlFrcWXHLiT/mYk7gyANEXaQWHqKZ9S4JpYDSQgOmhh16q/AaP5JT9qLb4OrLJaMdwYgIqRUufPSHI+mh3UVHMPJym9QxvztmSmbXMAUmvt5OrUbTwfunoqTRbMTegWCGRpbRuD+2uXmqbj/wAAAP//tCku1QAAAAZJREFUAwBjcfWkcrJD7QAAAABJRU5ErkJggg==" />
+  <link rel="icon" type="image/png" href="favicon.png?v=2" />
+  <link rel="shortcut icon" href="favicon.ico?v=2" />
+  <style>
+    :root {
+      --nn-primary: #0a6ed1;
+      --nn-primary-hover: #085caf;
+      --nn-navy-dark: #0a1628;
+      --nn-navy-mid: #16324f;
+      --nn-navy-light: #1a4060;
+      --nn-success: #107e3e;
+      --nn-text: #1a2332;
+      --nn-text-muted: #64748b;
+      --nn-border: #e2e8f0;
+      --nn-surface: #ffffff;
+      --nn-bg: #f4f6f9;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--nn-navy-dark);
+      background: radial-gradient(circle at 50% 25%, #1a4060 0%, #16324f 45%, #0a1628 100%);
+      color: var(--nn-text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      overflow-x: hidden;
+    }
+
+    .logout-container {
+      width: 100%;
+      max-width: 460px;
+      animation: fadeInSlide 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes fadeInSlide {
+      from {
+        opacity: 0;
+        transform: translateY(18px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .logout-card {
+      background: var(--nn-surface);
+      border-radius: 16px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      padding: 40px 36px 32px 36px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .logout-card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, #0a6ed1, #38bdf8, #107e3e);
+    }
+
+    .brand-eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #0a6ed1;
+      margin-bottom: 6px;
+    }
+
+    .app-title {
+      font-size: 19px;
+      font-weight: 700;
+      color: #0f172a;
+      letter-spacing: -0.01em;
+      margin-bottom: 24px;
+    }
+
+    .icon-wrapper {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: #ecfdf5;
+      border: 2px solid #a7f3d0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 20px;
+      color: var(--nn-success);
+      box-shadow: 0 4px 14px rgba(16, 126, 62, 0.15);
+    }
+
+    .icon-wrapper svg {
+      width: 36px;
+      height: 36px;
+      stroke-width: 2.3;
+    }
+
+    .status-title {
+      font-size: 22px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 10px;
+      letter-spacing: -0.015em;
+    }
+
+    .status-desc {
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--nn-text-muted);
+      margin-bottom: 28px;
+    }
+
+    .btn-login {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 12px 20px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #ffffff;
+      background: var(--nn-primary);
+      border: 1px solid var(--nn-primary);
+      border-radius: 8px;
+      text-decoration: none;
+      transition: background 0.18s ease, transform 0.1s ease, box-shadow 0.18s ease;
+      box-shadow: 0 2px 6px rgba(10, 110, 209, 0.25);
+      cursor: pointer;
+    }
+
+    .btn-login:hover {
+      background: var(--nn-primary-hover);
+      border-color: var(--nn-primary-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(10, 110, 209, 0.35);
+    }
+
+    .btn-login:active {
+      transform: translateY(0);
+      box-shadow: 0 1px 3px rgba(10, 110, 209, 0.2);
+    }
+
+    .btn-login svg {
+      margin-right: 8px;
+      width: 16px;
+      height: 16px;
+    }
+
+    .security-notice {
+      margin-top: 24px;
+      padding: 12px 14px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      text-align: left;
+    }
+
+    .security-notice svg {
+      width: 18px;
+      height: 18px;
+      color: #64748b;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .security-text {
+      font-size: 11.5px;
+      color: #64748b;
+      line-height: 1.45;
+    }
+
+    .footer-text {
+      margin-top: 20px;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.5);
+      text-align: center;
+      letter-spacing: 0.01em;
+    }
+  </style>
+</head>
+<body>
+  <div class="logout-container">
+    <div class="logout-card">
+      <div class="brand-eyebrow">Nordic Naturals · Amazon Channel</div>
+      <h1 class="app-title">Amazon Interface Dashboard</h1>
+
+      <div class="icon-wrapper">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+        </svg>
+      </div>
+
+      <h2 class="status-title">Logged Out Successfully</h2>
+      <p class="status-desc">
+        Your user session has safely ended and your authentication credentials have been cleared.
+      </p>
+
+      <a href="index.html" class="btn-login" id="btnRelogin">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+        </svg>
+        Log In Again
+      </a>
+
+      <div class="security-notice">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+        </svg>
+        <div class="security-text">
+          <strong>Security Reminder:</strong> If you are using a shared or public computer, please close this browser window to ensure session isolation.
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-text">
+      Nordic Naturals &middot; Amazon SP-API &amp; SAP S/4HANA Reconciliation Service
+    </div>
+  </div>
+
+  <script>
+    // Clean up local browser session storage upon reaching logout page
+    try {
+      sessionStorage.clear();
+      localStorage.removeItem("amz_dashboard_preferences");
+    } catch (e) {
+      // Ignore storage restrictions
+    }
+  </script>
+</body>
+</html>
