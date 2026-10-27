@@ -439,7 +439,7 @@ cf deploy mta_archives/OTC_I011_AMZ_Transactions_Enricher_1.0.0.mtar
 | **OTC_I011_AMZ_Transactions_Enricher_Readers** | Access to `listTransactionsWithShippingAddress` (`AmazonTransactions.Read`) |
 | **OTC_I011_AMZ_Transactions_Enricher_S4Reconcilers** | Access to `listDeltaTransactionsWithShippingAddress` and `getAmazonS4Exceptions` (`AmazonTransactions.S4Reconcile.Read`) |
 | **OTC_I011_AMZ_Transactions_Enricher_S4HanaReaders** | Access to `/odata/v4/s4hana` and executive KPI functions (`S4Hana.Read`) |
-| **OTC_I011_AMZ_Transactions_Enricher_DashboardUsers** | Fiori Launchpad / App Router access for the UI5 dashboard |
+| **OTC_I011_AMZ_Transactions_Enricher_Dashboard_Users** | Fiori Launchpad / App Router access for the UI5 dashboard |
 | **OTC_I011_AMZ_Transactions_Enricher_ServiceUsers** | Technical user bundle covering all service endpoints |
 
 ---
