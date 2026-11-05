@@ -70,6 +70,30 @@ describe('validateListTransactionsParams', () => {
     );
   });
 
+  it('accepts DEFERRED_RELEASED and Deferred Release in transactionStatus', () => {
+    assert.equal(
+      validateListTransactionsParams({
+        postedAfter: '2026-01-01T00:00:00Z',
+        transactionStatus: 'DEFERRED_RELEASED'
+      }).transactionStatus,
+      'DEFERRED_RELEASED'
+    );
+    assert.equal(
+      validateListTransactionsParams({
+        postedAfter: '2026-01-01T00:00:00Z',
+        transactionStatus: 'Deferred Release'
+      }).transactionStatus,
+      'DEFERRED_RELEASED'
+    );
+    assert.equal(
+      validateListTransactionsParams({
+        postedAfter: '2026-01-01T00:00:00Z',
+        transactionStatus: 'DEFERRED_RELEASE'
+      }).transactionStatus,
+      'DEFERRED_RELEASED'
+    );
+  });
+
   it('defaults addressSource to orders', () => {
     const result = validateListTransactionsParams({
       postedAfter: '2026-01-01T00:00:00Z'
@@ -537,14 +561,15 @@ describe('createTransactionKeepFilter', () => {
 });
 
 describe('partitionByTransactionStatus', () => {
-  it('treats only DEFERRED as deferred', () => {
+  it('treats DEFERRED and DEFERRED_RELEASED as deferred', () => {
     assert.equal(isDeferredTransaction({ transactionStatus: 'DEFERRED' }), true);
     assert.equal(isDeferredTransaction({ transactionStatus: 'deferred' }), true);
     assert.equal(isDeferredTransaction({ transactionStatus: 'RELEASED' }), false);
-    assert.equal(isDeferredTransaction({ transactionStatus: 'DEFERRED_RELEASED' }), false);
+    assert.equal(isDeferredTransaction({ transactionStatus: 'DEFERRED_RELEASED' }), true);
+    assert.equal(isDeferredTransaction({ transactionStatus: 'Deferred Release' }), true);
   });
 
-  it('splits DEFERRED from RELEASED and drops DEFERRED_RELEASED', () => {
+  it('splits DEFERRED and DEFERRED_RELEASED into deferred, and RELEASED into released', () => {
     const { deferred, released } = partitionByTransactionStatus([
       { transactionId: 'd1', transactionStatus: 'DEFERRED' },
       { transactionId: 'r1', transactionStatus: 'RELEASED' },
@@ -554,7 +579,7 @@ describe('partitionByTransactionStatus', () => {
 
     assert.deepEqual(
       deferred.map((t) => t.transactionId),
-      ['d1']
+      ['d1', 'r2']
     );
     assert.deepEqual(
       released.map((t) => t.transactionId),

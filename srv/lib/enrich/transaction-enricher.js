@@ -194,13 +194,13 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
   const rawOrderIdInput = String(rawParams?.orderId || rawParams?.relatedIdentifierValue || '').trim();
   const orderIds = rawOrderIdInput
     ? Array.from(
-        new Set(
-          rawOrderIdInput
-            .split(/[,\s;]+/)
-            .map((s) => s.trim())
-            .filter(Boolean)
-        )
+      new Set(
+        rawOrderIdInput
+          .split(/[,\s;]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
       )
+    )
     : [];
   const isMultiOrder = orderIds.length > 1;
   const isSingleOrder = orderIds.length === 1;
@@ -607,7 +607,10 @@ async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
   return {
     deferred: summarizeTransactionGroup(deferred, {
       ...summaryPeriod,
-      transactionStatus: 'DEFERRED'
+      transactionStatus:
+        params.transactionStatus === 'DEFERRED_RELEASED'
+          ? 'DEFERRED_RELEASED'
+          : 'DEFERRED'
     }),
     released: summarizeTransactionGroup(released, {
       ...summaryPeriod,

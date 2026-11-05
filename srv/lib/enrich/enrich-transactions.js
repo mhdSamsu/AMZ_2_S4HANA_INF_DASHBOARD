@@ -154,20 +154,19 @@ export function createTransactionKeepFilter(filters = {}) {
  * Currently deferred (funds not yet released).
  */
 export function isDeferredTransaction(transaction) {
-  return String(transaction?.transactionStatus || '').toUpperCase() === 'DEFERRED';
+  const status = String(transaction?.transactionStatus || '').toUpperCase().replace(/[-\s]+/g, '_');
+  return status === 'DEFERRED' || status === 'DEFERRED_RELEASED' || status === 'DEFERRED_RELEASE';
 }
 
-/** Amazon DEFERRED_RELEASED rows are ignored (not returned). */
-function isDeferredReleasedTransaction(transaction) {
-  return (
-    String(transaction?.transactionStatus || '').toUpperCase() ===
-    'DEFERRED_RELEASED'
-  );
+/** Amazon DEFERRED_RELEASED rows. */
+export function isDeferredReleasedTransaction(transaction) {
+  const status = String(transaction?.transactionStatus || '').toUpperCase().replace(/[-\s]+/g, '_');
+  return status === 'DEFERRED_RELEASED' || status === 'DEFERRED_RELEASE';
 }
 
 /**
  * Split enriched transactions into deferred vs released lists.
- * DEFERRED_RELEASED is dropped.
+ * Both DEFERRED and DEFERRED_RELEASED rows are added to the deferred list.
  * @returns {{ deferred: object[], released: object[] }}
  */
 export function partitionByTransactionStatus(transactions) {
@@ -175,10 +174,7 @@ export function partitionByTransactionStatus(transactions) {
   const released = [];
 
   for (const tx of transactions || []) {
-    if (isDeferredReleasedTransaction(tx)) {
-      continue;
-    }
-    if (isDeferredTransaction(tx)) {
+    if (isDeferredTransaction(tx) || isDeferredReleasedTransaction(tx)) {
       deferred.push(tx);
     } else {
       released.push(tx);

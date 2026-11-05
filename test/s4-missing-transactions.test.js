@@ -325,6 +325,32 @@ describe('filterMissingTransactions', () => {
     assert.deepEqual(missing, []);
   });
 
+  it('handles DEFERRED_RELEASED shipments in delta filterMissingTransactions', () => {
+    assert.equal(isReleasedShipment(shipmentTx({ transactionStatus: 'DEFERRED_RELEASED' })), false);
+    const missingShipment = shipmentTx({
+      transactionId: 'def-rel-missing',
+      transactionStatus: 'DEFERRED_RELEASED'
+    });
+    const postedShipment = shipmentTx({
+      transactionId: 'def-rel-posted',
+      transactionStatus: 'DEFERRED_RELEASED',
+      relatedIdentifiers: [
+        { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '999-9999999-9999999' },
+        { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'SO_EXISTS' }
+      ]
+    });
+    const missing = filterMissingTransactions(
+      [missingShipment, postedShipment],
+      [{ customerReference: '999-9999999-9999999-SO_EXISTS' }],
+      [],
+      new Set()
+    );
+    assert.deepEqual(
+      missing.map((t) => t.transactionId),
+      ['def-rel-missing']
+    );
+  });
+
   it('keeps a Released refund when the credit memo exists but payment is missing', () => {
     const released = refundTx({
       transactionId: 'released-refund-no-pay',

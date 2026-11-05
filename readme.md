@@ -107,10 +107,10 @@ All Finances rows split by Amazon `transactionStatus`:
 
 | Group | `transactionStatus` |
 | --- | --- |
-| `deferred` | `DEFERRED` (funds currently held) |
+| `deferred` | `DEFERRED` (funds currently held) or `DEFERRED_RELEASED` |
 | `released` | `RELEASED` (funds available) |
 
-`DEFERRED_RELEASED` rows are ignored. `ShipmentCount` and `RefundCount` are always present (0 when none). Any other Finances `transactionType` in the bucket adds `{Type}Count` (e.g. `ServiceFeeCount`, `AdjustmentCount`).
+`DEFERRED_RELEASED` rows are included in the `deferred` segment. `ShipmentCount` and `RefundCount` are always present (0 when none). Any other Finances `transactionType` in the bucket adds `{Type}Count` (e.g. `ServiceFeeCount`, `AdjustmentCount`).
 
 Per-transaction `shippingAddress.shippingAddressStatus`:
 

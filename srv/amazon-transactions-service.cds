@@ -188,12 +188,11 @@ service AmazonTransactionsService @(
 
   type ListTransactionsResult {
     /**
-     * transactionStatus = DEFERRED (funds currently held).
+     * transactionStatus = DEFERRED (funds currently held) or DEFERRED_RELEASED.
      */
     deferred               : TransactionStatusGroup;
     /**
      * transactionStatus = RELEASED (funds available).
-     * DEFERRED_RELEASED rows are ignored.
      */
     released               : TransactionStatusGroup;
     /**
@@ -437,6 +436,12 @@ service AmazonTransactionsService @(
     transactionTypes : String
   ) returns AmazonS4ExceptionKpisResult;
 
+  /**
+   * Same parameters and response as listTransactionsWithShippingAddress, but only
+   * returns Shipment / Refund rows that are not yet posted in S/4HANA.
+   * Optional transactionStatus filter: DEFERRED | RELEASED | DEFERRED_RELEASED.
+   * DEFERRED and DEFERRED_RELEASED rows are included in the deferred segment.
+   */
   @(requires: 'AmazonTransactions.S4Reconcile.Read')
   function listDeltaTransactionsWithShippingAddress(
     postedAfter            : String,
