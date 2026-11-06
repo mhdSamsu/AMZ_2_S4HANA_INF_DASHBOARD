@@ -275,8 +275,10 @@ export function enrichTransactions(
 ) {
   const detail = normalizeResponseDetail(options.responseDetail);
   return transactions.map((tx) => {
+    const isRevenuePosted =
+      tx.reconcileStatus === 'Revenue Posted' || tx.ReconcileStatus === 'Revenue Posted';
     const orderId = extractAmazonOrderId(tx);
-    const enrichment = orderId ? addressByOrderId.get(orderId) : null;
+    const enrichment = (!isRevenuePosted && orderId) ? addressByOrderId.get(orderId) : null;
     const rawLastUpdate =
       enrichment?.lastUpdatedTime ||
       enrichment?.lastUpdateDate ||
@@ -285,12 +287,16 @@ export function enrichTransactions(
       null;
     const shippingAddress = {
       orderId,
-      shippingAddressStatus: orderId
-        ? enrichment?.status || 'UNAVAILABLE'
-        : 'NOT_APPLICABLE',
-      shippingAddressMessage: orderId
-        ? enrichment?.message || null
-        : 'Transaction has no ORDER_ID related identifier.',
+      shippingAddressStatus: isRevenuePosted
+        ? 'NOT_APPLICABLE'
+        : orderId
+          ? enrichment?.status || 'UNAVAILABLE'
+          : 'NOT_APPLICABLE',
+      shippingAddressMessage: isRevenuePosted
+        ? 'Address lookup skipped: transaction already posted in S/4HANA.'
+        : orderId
+          ? enrichment?.message || null
+          : 'Transaction has no ORDER_ID related identifier.',
       city: enrichment?.address?.city ?? null,
       stateOrRegion: enrichment?.address?.stateOrRegion ?? null,
       countryCode: enrichment?.address?.countryCode ?? null,
@@ -299,9 +305,17 @@ export function enrichTransactions(
     };
     const postedDate = formatPostedDate(tx.postedDate, timeZone);
 
+    const reconcileFields = {
+      reconcileStatus: tx.reconcileStatus ?? tx.ReconcileStatus ?? 'Open',
+      salesOrder: tx.salesOrder ?? tx.Salesorder ?? null,
+      customerReference: tx.customerReference ?? tx.CustomerReference ?? null,
+      assignment: tx.assignment ?? tx.Assignment ?? null
+    };
+
     if (detail === RESPONSE_DETAILS.FULL) {
       return {
         ...tx,
+        ...reconcileFields,
         postedDate,
         shippingAddress
       };
@@ -321,7 +335,8 @@ export function enrichTransactions(
       marketplaceDetails: tx.marketplaceDetails ?? null,
       contexts: Array.isArray(tx.contexts) ? tx.contexts : [],
       items: projectSlimItems(tx),
-      shippingAddress
+      shippingAddress,
+      ...reconcileFields
     };
   });
 }

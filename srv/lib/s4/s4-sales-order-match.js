@@ -303,3 +303,152 @@ function toKeySet(keys) {
 function normalizeRef(value) {
   return String(value ?? '').trim();
 }
+
+
+/**
+ * Index S/4 sales orders and credit memos by normalized customerReference for O(1) lookup.
+ * @param {Array<object>} salesOrders
+ * @param {Array<object>} creditMemos
+ * @returns {{ soByRef: Map<string, object>, cmByRef: Map<string, object> }}
+ */
+export function indexS4DocumentsByReference(salesOrders = [], creditMemos = []) {
+  const soByRef = new Map();
+  for (const so of salesOrders || []) {
+    const key = normalizeRef(so?.customerReference);
+    if (key && !soByRef.has(key)) {
+      soByRef.set(key, so);
+    }
+  }
+
+  const cmByRef = new Map();
+  for (const cm of creditMemos || []) {
+    const key = normalizeRef(cm?.customerReference);
+    if (key && !cmByRef.has(key)) {
+      cmByRef.set(key, cm);
+    }
+  }
+
+  return { soByRef, cmByRef };
+}
+
+/**
+ * Check if a Released Shipment or Refund transaction is created in S/4HANA.
+ * @param {object} transaction
+ * @param {Array<object>|Map<string, object>} [salesOrders]
+ * @param {Array<object>|Map<string, object>} [creditMemos]
+ * @returns {{ isCreated: boolean, salesOrder: string|null, customerReference: string|null, assignment: string|null }}
+ */
+export function matchReleasedTransactionWithS4(
+  transaction,
+  salesOrders = [],
+  creditMemos = []
+) {
+  if (!isReleasedShipment(transaction) && !isReleasedRefund(transaction)) {
+    return {
+      isCreated: false,
+      salesOrder: null,
+      customerReference: null,
+      assignment: null
+    };
+  }
+
+  const { soByRef, cmByRef } =
+    salesOrders instanceof Map && creditMemos instanceof Map
+      ? { soByRef: salesOrders, cmByRef: creditMemos }
+      : indexS4DocumentsByReference(salesOrders, creditMemos);
+
+  const orderId = extractAmazonOrderId(transaction) || '';
+
+  if (isReleasedShipment(transaction)) {
+    const ref = buildShipmentCustomerReference(transaction);
+    const match =
+      (ref ? soByRef.get(normalizeRef(ref)) : null) ||
+      (orderId ? soByRef.get(normalizeRef(orderId)) : null);
+
+    if (match && match.salesOrder) {
+      return {
+        isCreated: true,
+        salesOrder: String(match.salesOrder),
+        customerReference: match.customerReference
+          ? String(match.customerReference)
+          : (ref || orderId),
+        assignment: match.assignment
+          ? String(match.assignment)
+          : match.assignmentReference
+            ? String(match.assignmentReference)
+            : ''
+      };
+    }
+  }
+
+  if (isReleasedRefund(transaction)) {
+    const refundId = extractRelatedIdentifier(transaction, 'REFUND_ID');
+    const match =
+      (refundId ? cmByRef.get(normalizeRef(refundId)) : null) ||
+      (orderId ? cmByRef.get(normalizeRef(orderId)) : null);
+
+    if (match && (match.creditMemoRequest || match.salesOrder)) {
+      const docNo = String(match.creditMemoRequest || match.salesOrder);
+      return {
+        isCreated: true,
+        salesOrder: docNo,
+        customerReference: match.customerReference
+          ? String(match.customerReference)
+          : (refundId || orderId),
+        assignment: match.assignment
+          ? String(match.assignment)
+          : match.assignmentReference
+            ? String(match.assignmentReference)
+            : ''
+      };
+    }
+  }
+
+  return {
+    isCreated: false,
+    salesOrder: null,
+    customerReference: null,
+    assignment: null
+  };
+}
+
+/**
+ * Assign ReconcileStatus and S/4 fields to all transactions:
+ * - If available in S/4: ReconcileStatus = "Revenue Posted", Salesorder number, customerReference, Assignment
+ * - If not available: ReconcileStatus = "Open", Salesorder = null, customerReference = null, Assignment = null
+ *
+ * @param {Array<object>} transactions
+ * @param {Array<object>|Map<string, object>} [salesOrders]
+ * @param {Array<object>|Map<string, object>} [creditMemos]
+ * @returns {Array<object>}
+ */
+export function applyS4ReconciliationStatus(
+  transactions,
+  salesOrders = [],
+  creditMemos = []
+) {
+  const { soByRef, cmByRef } =
+    salesOrders instanceof Map && creditMemos instanceof Map
+      ? { soByRef: salesOrders, cmByRef: creditMemos }
+      : indexS4DocumentsByReference(salesOrders, creditMemos);
+
+  return (transactions || []).map((tx) => {
+    const match = matchReleasedTransactionWithS4(tx, soByRef, cmByRef);
+    if (match.isCreated) {
+      return {
+        ...tx,
+        reconcileStatus: 'Revenue Posted',
+        salesOrder: match.salesOrder,
+        customerReference: match.customerReference,
+        assignment: match.assignment
+      };
+    }
+    return {
+      ...tx,
+      reconcileStatus: 'Open',
+      salesOrder: null,
+      customerReference: null,
+      assignment: null
+    };
+  });
+}

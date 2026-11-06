@@ -47,7 +47,10 @@ import {
   collectShipmentCustomerReferences,
   collectRefundLookupKeys,
   collectReleasedPaymentLookups,
-  filterMissingTransactions
+  filterMissingTransactions,
+  isReleasedShipment,
+  isReleasedRefund,
+  applyS4ReconciliationStatus
 } from '../s4/s4-sales-order-match.js';
 import { calendarDayRange, formatTimestamp, resolveTimezone } from './timezone.js';
 import {
@@ -515,14 +518,33 @@ async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
   let working = transactions;
   let s4Metrics = null;
 
-  if (deltaOnly) {
-    stepStartMs = Date.now();
-    const shipmentRefs = collectShipmentCustomerReferences(working);
-    const refundIds = collectRefundLookupKeys(working);
-    const [salesOrders, creditMemos] = await Promise.all([
-      s4SalesOrderApi.findByCustomerReferences(shipmentRefs),
-      s4CreditMemoApi.findByCustomerReferences(refundIds)
+  // 1. Check Released transactions (Shipment and Refund) in S/4HANA
+  stepStartMs = Date.now();
+  const releasedShipments = working.filter(isReleasedShipment);
+  const releasedRefunds = working.filter(isReleasedRefund);
+  const shipmentRefs = collectShipmentCustomerReferences(releasedShipments);
+  const refundIds = collectRefundLookupKeys(releasedRefunds);
+
+  let salesOrders = [];
+  let creditMemos = [];
+
+  if (shipmentRefs.length > 0 || refundIds.length > 0) {
+    [salesOrders, creditMemos] = await Promise.all([
+      shipmentRefs.length > 0
+        ? s4SalesOrderApi.findByCustomerReferences(shipmentRefs)
+        : Promise.resolve([]),
+      refundIds.length > 0
+        ? s4CreditMemoApi.findByCustomerReferences(refundIds)
+        : Promise.resolve([])
     ]);
+  }
+
+  // 2. Assign ReconcileStatus and S/4 document fields:
+  //    - If available in S4Hana: ReconcileStatus = "Revenue Posted", Salesorder number, customer reference, Assignment
+  //    - If not available in S4Hana: ReconcileStatus = "Open"
+  working = applyS4ReconciliationStatus(working, salesOrders, creditMemos);
+
+  if (deltaOnly) {
     const paymentLookups = collectReleasedPaymentLookups(
       working,
       salesOrders,
@@ -548,12 +570,30 @@ async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
       amzShipmentRefunds: beforeCount,
       deltaCount: working.length
     };
+    logStepCompleted('Match S/4 Delta', stepStartMs, timeZone, s4Metrics);
+  } else {
+    const revenuePostedCount = working.filter(
+      (tx) => tx.reconcileStatus === 'Revenue Posted'
+    ).length;
+    s4Metrics = {
+      s4ShipmentRefs: shipmentRefs.length,
+      s4RefundRefs: refundIds.length,
+      s4SalesOrders: salesOrders.length,
+      s4CreditMemos: creditMemos.length,
+      revenuePostedCount,
+      openCount: working.length - revenuePostedCount
+    };
     logStepCompleted('Match S/4', stepStartMs, timeZone, s4Metrics);
   }
 
-  // Address lookup is ORDER_ID-keyed; txs without ORDER_ID stay NOT_APPLICABLE.
+  // 3. Address resolution:
+  //    Ignore Amazon address API call for Revenue Posted transactions.
+  //    Only call Amazon address API for Open transactions.
+  const transactionsNeedingAddress = working.filter(
+    (tx) => tx.reconcileStatus !== 'Revenue Posted'
+  );
   const orderIds = [
-    ...new Set(working.map(extractAmazonOrderId).filter(Boolean))
+    ...new Set(transactionsNeedingAddress.map(extractAmazonOrderId).filter(Boolean))
   ];
 
   stepStartMs = Date.now();

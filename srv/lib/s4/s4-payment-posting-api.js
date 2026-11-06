@@ -70,25 +70,9 @@ export class S4PaymentPostingApi {
     const batchSize = Math.max(1, Number(config.paymentRfcBatchSize) || 50);
     const concurrency = Math.max(1, Number(config.paymentRfcConcurrency) || 5);
 
-    const cachedResults = [];
-    const uncachedRows = [];
-
-    for (const row of rows) {
-      const cached = getCachedPaymentDoc(row.allocNmbr, row.refKey3);
-      if (cached) {
-        cachedResults.push(cached);
-      } else {
-        uncachedRows.push(row);
-      }
-    }
-
-    if (uncachedRows.length === 0) {
-      return cachedResults;
-    }
-
     const chunks = [];
-    for (let i = 0; i < uncachedRows.length; i += batchSize) {
-      chunks.push(uncachedRows.slice(i, i + batchSize));
+    for (let i = 0; i < rows.length; i += batchSize) {
+      chunks.push(rows.slice(i, i + batchSize));
     }
 
     const chunkResults = await mapConcurrent(chunks, concurrency, async (chunk) => {
@@ -121,7 +105,7 @@ export class S4PaymentPostingApi {
       for (const item of items) {
         const ret = bySerial.get(normalizeSerial(item.serial));
         const posted = ret ? isDocumentAlreadyPosted(ret) : false;
-        const res = {
+        chunkOutput.push({
           serialNumber: item.serial,
           allocNmbr: item.allocNmbr,
           refKey3: item.refKey3,
@@ -129,46 +113,25 @@ export class S4PaymentPostingApi {
           message: ret?.message || null,
           messageV2: ret?.messageV2 || null,
           posted
-        };
-        if (posted && res.messageV2) {
-          cachePostedPaymentDoc(item.allocNmbr, item.refKey3, res);
-        }
-        chunkOutput.push(res);
+        });
       }
       return chunkOutput;
     });
 
-    return [...cachedResults, ...chunkResults.flat()];
+    return chunkResults.flat();
   }
 }
 
-const POSTED_DOC_CACHE = new Map();
-const MAX_POSTED_CACHE_SIZE = 50000;
-
-export function getCachedPaymentDoc(allocNmbr, refKey3) {
-  const key = paymentLookupKey(allocNmbr, refKey3);
-  return POSTED_DOC_CACHE.get(key) || null;
+export function getCachedPaymentDoc(_allocNmbr, _refKey3) {
+  return null;
 }
 
-export function cachePostedPaymentDoc(allocNmbr, refKey3, result) {
-  if (!result || !result.posted || !result.messageV2) {
-    return;
-  }
-  if (POSTED_DOC_CACHE.size >= MAX_POSTED_CACHE_SIZE) {
-    const keysToEvict = Array.from(POSTED_DOC_CACHE.keys()).slice(
-      0,
-      Math.floor(MAX_POSTED_CACHE_SIZE * 0.2)
-    );
-    for (const k of keysToEvict) {
-      POSTED_DOC_CACHE.delete(k);
-    }
-  }
-  const key = paymentLookupKey(allocNmbr, refKey3);
-  POSTED_DOC_CACHE.set(key, result);
+export function cachePostedPaymentDoc(_allocNmbr, _refKey3, _result) {
+  // No-op (cache removed)
 }
 
 export function resetPaymentPostingCache() {
-  POSTED_DOC_CACHE.clear();
+  // No-op (cache removed)
 }
 
 /**

@@ -154,6 +154,10 @@ service AmazonTransactionsService @(
     contexts                : many TransactionContext;
     breakdowns              : many Breakdown;
     shippingAddress         : ShippingAddress;
+    reconcileStatus         : String;
+    salesOrder              : String;
+    customerReference       : String;
+    assignment              : String;
   }
 
   /**

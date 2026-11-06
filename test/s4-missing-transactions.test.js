@@ -10,7 +10,10 @@ import {
   collectShipmentCustomerReferences,
   filterMissingTransactions,
   isReleasedShipment,
-  isTransactionPostedInS4
+  isTransactionPostedInS4,
+  matchReleasedTransactionWithS4,
+  applyS4ReconciliationStatus,
+  indexS4DocumentsByReference
 } from '../srv/lib/s4/s4-sales-order-match.js';
 import {
   amazonOrderIdWithoutDashes,
@@ -526,6 +529,8 @@ describe('S4SalesOrderApi', () => {
     assert.deepEqual(rows[0], {
       salesOrder: '5000001',
       customerReference: '111-2222222-3333333',
+      assignment: '',
+      assignmentReference: '',
       documentDate: '',
       totalAmount: 0,
       currency: 'USD',
@@ -534,7 +539,7 @@ describe('S4SalesOrderApi', () => {
     });
   });
 
-  it('serves repeated findByCustomerReferences queries from cache without re-invoking $batch', async () => {
+  it('queries findByCustomerReferences live without caching on repeated calls', async () => {
     resetSalesOrderCache();
     let batchCalls = 0;
     const api = new S4SalesOrderApi(
@@ -569,17 +574,11 @@ describe('S4SalesOrderApi', () => {
     assert.equal(rows1.length, 1);
     assert.equal(rows1[0].salesOrder, '5000001');
 
-    // Repeated call should hit in-memory SO_CACHE
+    // Repeated call directly re-invokes $batch (no cache)
     const rows2 = await api.findByCustomerReferences(['ref-cached-1']);
-    assert.equal(batchCalls, 1);
+    assert.equal(batchCalls, 2);
     assert.equal(rows2.length, 1);
     assert.equal(rows2[0].salesOrder, '5000001');
-
-    // After reset, it re-fetches
-    resetSalesOrderCache();
-    const rows3 = await api.findByCustomerReferences(['ref-cached-1']);
-    assert.equal(batchCalls, 2);
-    assert.equal(rows3.length, 1);
   });
 });
 
@@ -617,7 +616,7 @@ describe('S4CreditMemoApi', () => {
     assert.equal(calls[0].queries.length, 2);
     assert.equal(
       calls[0].queries[0].$select,
-      'CreditMemoRequest,PurchaseOrderByCustomer,TotalNetAmount,TransactionCurrency,HeaderBillingBlockReason,OverallSDProcessStatus,CreditMemoRequestDate,CreationDate'
+      'CreditMemoRequest,PurchaseOrderByCustomer,AssignmentReference,TotalNetAmount,TransactionCurrency,HeaderBillingBlockReason,OverallSDProcessStatus,CreditMemoRequestDate,CreationDate'
     );
     assert.equal(calls[0].queries[0].$expand, undefined);
     assert.match(
@@ -627,7 +626,10 @@ describe('S4CreditMemoApi', () => {
     assert.equal(rows.length, 2);
     assert.deepEqual(rows[0], {
       creditMemoRequest: null,
+      salesOrder: null,
       customerReference: 'amzn1.refund.abc123',
+      assignment: '',
+      assignmentReference: '',
       documentDate: '',
       totalAmount: 0,
       currency: 'USD',
@@ -647,7 +649,7 @@ describe('S4CreditMemoApi', () => {
     );
   });
 
-  it('serves repeated findByCustomerReferences queries from cache without re-invoking $batch', async () => {
+  it('queries findByCustomerReferences live without caching on repeated calls', async () => {
     resetCreditMemoCache();
     let batchCalls = 0;
     const api = new S4CreditMemoApi(
@@ -682,17 +684,11 @@ describe('S4CreditMemoApi', () => {
     assert.equal(rows1.length, 1);
     assert.equal(rows1[0].creditMemoRequest, '6000001');
 
-    // Repeated call should hit in-memory CM_CACHE
+    // Repeated call directly re-invokes $batch (no cache)
     const rows2 = await api.findByCustomerReferences(['amzn-refund-cached-1']);
-    assert.equal(batchCalls, 1);
+    assert.equal(batchCalls, 2);
     assert.equal(rows2.length, 1);
     assert.equal(rows2[0].creditMemoRequest, '6000001');
-
-    // After reset, it re-fetches
-    resetCreditMemoCache();
-    const rows3 = await api.findByCustomerReferences(['amzn-refund-cached-1']);
-    assert.equal(batchCalls, 2);
-    assert.equal(rows3.length, 1);
   });
 });
 
@@ -801,5 +797,108 @@ describe('S4PaymentPostingApi', () => {
       (err) =>
         err.code === 'S4_API_ERROR' && !String(err.message).includes('secret dump')
     );
+  });
+});
+
+
+describe('matchReleasedTransactionWithS4 and applyS4ReconciliationStatus', () => {
+  const salesOrders = [
+    {
+      salesOrder: '5000001',
+      customerReference: '111-2222222-3333333-X1Y2Z3',
+      assignment: '11122222223333333',
+      assignmentReference: '11122222223333333'
+    }
+  ];
+
+  const creditMemos = [
+    {
+      creditMemoRequest: '6000002',
+      customerReference: 'amzn1.refund.abc123',
+      assignment: '11144444445555555',
+      assignmentReference: '11144444445555555'
+    }
+  ];
+
+  it('matches Released Shipment to S/4 sales order and extracts assignment', () => {
+    const tx = shipmentTx({ transactionStatus: 'RELEASED' });
+    const match = matchReleasedTransactionWithS4(tx, salesOrders, creditMemos);
+    assert.equal(match.isCreated, true);
+    assert.equal(match.salesOrder, '5000001');
+    assert.equal(match.customerReference, '111-2222222-3333333-X1Y2Z3');
+    assert.equal(match.assignment, '11122222223333333');
+  });
+
+  it('matches Released Refund to S/4 credit memo and extracts assignment', () => {
+    const tx = refundTx({ transactionStatus: 'RELEASED' });
+    const match = matchReleasedTransactionWithS4(tx, salesOrders, creditMemos);
+    assert.equal(match.isCreated, true);
+    assert.equal(match.salesOrder, '6000002');
+    assert.equal(match.customerReference, 'amzn1.refund.abc123');
+    assert.equal(match.assignment, '11144444445555555');
+  });
+
+  it('returns isCreated: false when transaction is not in S/4', () => {
+    const tx = shipmentTx({
+      transactionStatus: 'RELEASED',
+      relatedIdentifiers: [
+        { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '999-9999999-9999999' },
+        { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'NOTFOUND' }
+      ]
+    });
+    const match = matchReleasedTransactionWithS4(tx, salesOrders, creditMemos);
+    assert.equal(match.isCreated, false);
+    assert.equal(match.salesOrder, null);
+    assert.equal(match.customerReference, null);
+    assert.equal(match.assignment, null);
+  });
+
+  it('returns isCreated: false for DEFERRED or non-released transactions', () => {
+    const tx = shipmentTx({ transactionStatus: 'DEFERRED' });
+    const match = matchReleasedTransactionWithS4(tx, salesOrders, creditMemos);
+    assert.equal(match.isCreated, false);
+  });
+
+  it('applyS4ReconciliationStatus sets ReconcileStatus=Revenue Posted when in S4 and Open when not in S4', () => {
+    const txs = [
+      shipmentTx({ transactionStatus: 'RELEASED' }),
+      refundTx({ transactionStatus: 'RELEASED' }),
+      shipmentTx({
+        transactionStatus: 'RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '999-0000000-0000000' },
+          { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'OPEN1' }
+        ]
+      }),
+      shipmentTx({ transactionStatus: 'DEFERRED' })
+    ];
+
+    const result = applyS4ReconciliationStatus(txs, salesOrders, creditMemos);
+
+    // 1. Matched Shipment
+    assert.equal(result[0].reconcileStatus, 'Revenue Posted');
+    assert.equal(result[0].salesOrder, '5000001');
+    assert.equal(result[0].customerReference, '111-2222222-3333333-X1Y2Z3');
+    assert.equal(result[0].assignment, '11122222223333333');
+    assert.equal(result[0].ReconcileStatus, undefined);
+    assert.equal(result[0].Salesorder, undefined);
+    assert.equal(result[0].CustomerReference, undefined);
+    assert.equal(result[0].Assignment, undefined);
+
+    // 2. Matched Refund
+    assert.equal(result[1].reconcileStatus, 'Revenue Posted');
+    assert.equal(result[1].salesOrder, '6000002');
+    assert.equal(result[1].customerReference, 'amzn1.refund.abc123');
+    assert.equal(result[1].assignment, '11144444445555555');
+
+    // 3. Unmatched Shipment
+    assert.equal(result[2].reconcileStatus, 'Open');
+    assert.equal(result[2].salesOrder, null);
+    assert.equal(result[2].customerReference, null);
+    assert.equal(result[2].assignment, null);
+
+    // 4. Deferred Shipment
+    assert.equal(result[3].reconcileStatus, 'Open');
+    assert.equal(result[3].salesOrder, null);
   });
 });

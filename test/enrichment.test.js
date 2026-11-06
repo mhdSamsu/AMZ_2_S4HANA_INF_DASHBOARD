@@ -314,6 +314,10 @@ describe('enrichTransactions', () => {
       [{ transactionId: 'tx-2', relatedIdentifiers: [] }],
       new Map()
     );
+    assert.equal(enriched.ReconcileStatus, undefined);
+    assert.equal(enriched.Salesorder, undefined);
+    assert.equal(enriched.CustomerReference, undefined);
+    assert.equal(enriched.Assignment, undefined);
     assert.equal(enriched.shippingAddress.shippingAddressStatus, 'NOT_APPLICABLE');
     assert.equal(enriched.shippingAddress.orderId, null);
     assert.equal(extractAmazonOrderId({ relatedIdentifiers: [] }), null);
@@ -834,5 +838,79 @@ describe('FinancesApi.listAllTransactions', () => {
     });
     assert.equal(result.transactions.length, 1);
     assert.equal(result.nextToken, null);
+  });
+});
+
+
+describe('enrichTransactions with S/4 reconciliation status', () => {
+  it('skips address lookup when reconcileStatus is Revenue Posted', () => {
+    const transactions = [
+      {
+        transactionId: 'tx-rev-posted',
+        transactionType: 'Shipment',
+        transactionStatus: 'RELEASED',
+        reconcileStatus: 'Revenue Posted',
+        salesOrder: '5000001',
+        customerReference: '111-2222222-3333333-X1Y2Z3',
+        assignment: '11122222223333333',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-2222222-3333333' }
+        ]
+      }
+    ];
+
+    const addressByOrderId = new Map([
+      [
+        '111-2222222-3333333',
+        {
+          status: 'RESOLVED',
+          address: { city: 'Seattle', countryCode: 'US' }
+        }
+      ]
+    ]);
+
+    const [enriched] = enrichTransactions(transactions, addressByOrderId);
+    assert.equal(enriched.reconcileStatus, 'Revenue Posted');
+    assert.equal(enriched.salesOrder, '5000001');
+    assert.equal(enriched.customerReference, '111-2222222-3333333-X1Y2Z3');
+    assert.equal(enriched.assignment, '11122222223333333');
+    assert.equal(enriched.shippingAddress.shippingAddressStatus, 'NOT_APPLICABLE');
+    assert.match(enriched.shippingAddress.shippingAddressMessage, /already posted in S\/4HANA/);
+    assert.equal(enriched.shippingAddress.city, null);
+  });
+
+  it('performs address lookup when reconcileStatus is Open', () => {
+    const transactions = [
+      {
+        transactionId: 'tx-open',
+        transactionType: 'Shipment',
+        transactionStatus: 'RELEASED',
+        reconcileStatus: 'Open',
+        salesOrder: null,
+        customerReference: null,
+        assignment: null,
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-3333333-4444444' }
+        ]
+      }
+    ];
+
+    const addressByOrderId = new Map([
+      [
+        '111-3333333-4444444',
+        {
+          status: 'RESOLVED',
+          address: { city: 'Denver', stateOrRegion: 'CO', countryCode: 'US' }
+        }
+      ]
+    ]);
+
+    const [enriched] = enrichTransactions(transactions, addressByOrderId);
+    assert.equal(enriched.reconcileStatus, 'Open');
+    assert.equal(enriched.salesOrder, null);
+    assert.equal(enriched.customerReference, null);
+    assert.equal(enriched.assignment, null);
+    assert.equal(enriched.shippingAddress.shippingAddressStatus, 'RESOLVED');
+    assert.equal(enriched.shippingAddress.city, 'Denver');
   });
 });

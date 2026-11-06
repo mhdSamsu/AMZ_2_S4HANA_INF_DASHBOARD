@@ -13,11 +13,8 @@ import {
 } from './s4-http.js';
 import { toDocumentDate } from './s4-odata-dates.js';
 
-const CM_CACHE = new Map();
-const MAX_CM_CACHE_SIZE = 50000;
-
 export function resetCreditMemoCache() {
-  CM_CACHE.clear();
+  // No-op (cache removed)
 }
 
 export class S4CreditMemoApi {
@@ -43,35 +40,18 @@ export class S4CreditMemoApi {
       return [];
     }
 
-    const cachedResults = [];
-    const uncachedIds = [];
-    for (const id of ids) {
-      if (CM_CACHE.has(id)) {
-        const cached = CM_CACHE.get(id);
-        if (Array.isArray(cached)) {
-          cachedResults.push(...cached);
-        }
-      } else {
-        uncachedIds.push(id);
-      }
-    }
-
-    if (uncachedIds.length === 0) {
-      return cachedResults;
-    }
-
     const config = this.#config || (await getS4Config());
     const poField = config.refundCustomerRefField || 'PurchaseOrderByCustomer';
     const batchSize = Math.max(1, Number(config.filterBatchSize) || 50);
 
-    const filterParts = buildRefundFilterParts(uncachedIds, poField);
+    const filterParts = buildRefundFilterParts(ids, poField);
     const queries = [];
 
     for (let i = 0; i < filterParts.length; i += batchSize) {
       const chunk = filterParts.slice(i, i + batchSize);
       queries.push({
         $format: 'json',
-        $select: `CreditMemoRequest,${poField},TotalNetAmount,TransactionCurrency,HeaderBillingBlockReason,OverallSDProcessStatus,CreditMemoRequestDate,CreationDate`,
+        $select: `CreditMemoRequest,${poField},AssignmentReference,TotalNetAmount,TransactionCurrency,HeaderBillingBlockReason,OverallSDProcessStatus,CreditMemoRequestDate,CreationDate`,
         $filter: chunk.join(' or ')
       });
     }
@@ -85,30 +65,9 @@ export class S4CreditMemoApi {
         queries
       });
 
-      const mappedRows = bodies.flatMap((data) =>
+      return bodies.flatMap((data) =>
         unwrapODataResults(data).map((row) => mapCreditMemo(row, poField))
       );
-
-      const byRef = new Map();
-      for (const id of uncachedIds) {
-        byRef.set(id, []);
-      }
-      for (const row of mappedRows) {
-        if (byRef.has(row.customerReference)) {
-          byRef.get(row.customerReference).push(row);
-        }
-      }
-      for (const [id, items] of byRef.entries()) {
-        if (CM_CACHE.size >= MAX_CM_CACHE_SIZE) {
-          const keysToEvict = Array.from(CM_CACHE.keys()).slice(0, Math.floor(MAX_CM_CACHE_SIZE * 0.2));
-          for (const k of keysToEvict) {
-            CM_CACHE.delete(k);
-          }
-        }
-        CM_CACHE.set(id, items);
-      }
-
-      return [...cachedResults, ...mappedRows];
     } catch (error) {
       wrapS4Error(error, 'S/4HANA credit-memo');
     }
@@ -135,13 +94,23 @@ export function buildRefundLookupFilter(refundIds, poField) {
 
 function mapCreditMemo(row, poField) {
   const customerReference = row?.[poField] ?? null;
+  const docNo =
+    row?.CreditMemoRequest != null ? String(row.CreditMemoRequest) : null;
   return {
-    creditMemoRequest:
-      row?.CreditMemoRequest != null ? String(row.CreditMemoRequest) : null,
+    creditMemoRequest: docNo,
+    salesOrder: docNo,
     customerReference:
       customerReference === undefined || customerReference === null
         ? ''
         : String(customerReference),
+    assignment:
+      row?.AssignmentReference != null
+        ? String(row.AssignmentReference)
+        : '',
+    assignmentReference:
+      row?.AssignmentReference != null
+        ? String(row.AssignmentReference)
+        : '',
     documentDate: toDocumentDate(row?.CreditMemoRequestDate ?? row?.CreationDate),
     totalAmount: toAmount(row?.TotalNetAmount),
     currency:
