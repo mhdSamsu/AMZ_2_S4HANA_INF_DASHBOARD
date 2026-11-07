@@ -116,6 +116,27 @@ export async function s4SoapPost(opts) {
     }
     return typeof response.data === 'string' ? response.data : String(response.data);
   } catch (error) {
+    const rawData = typeof error.response?.data === 'string'
+      ? error.response.data
+      : error.response?.data != null
+        ? String(error.response.data)
+        : '';
+    if (rawData && /faultstring|SOAP-ENV:Fault/i.test(rawData)) {
+      const fault = rawData.match(/<(?:[\w-]+:)?faultstring(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w-]+:)?faultstring>/i);
+      const detail = rawData.match(/<(?:[\w-]+:)?detail(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w-]+:)?detail>/i);
+      const cleanText = (s) => String(s || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim();
+      const faultMsg = [
+        fault ? cleanText(fault[1]) : '',
+        detail ? cleanText(detail[1]) : ''
+      ].filter(Boolean).join(': ');
+
+      const err = new Error(faultMsg ? `S/4HANA SOAP RFC error: ${faultMsg}` : `S/4HANA SOAP RFC HTTP ${error.response?.status || 500}`);
+      err.code = /authority|authorization|permission|forbidden/i.test(faultMsg) ? 'S4_AUTH_ERROR' : 'S4_API_ERROR';
+      err.statusCode = error.response?.status === 401 || error.response?.status === 403 || err.code === 'S4_AUTH_ERROR' ? 403 : 502;
+      err.cause = error;
+      err.detail = faultMsg;
+      throw err;
+    }
     rethrowS4Error(error);
   }
 }

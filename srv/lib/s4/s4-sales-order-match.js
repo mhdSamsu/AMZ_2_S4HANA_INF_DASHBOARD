@@ -23,13 +23,15 @@
 import {
   extractAmazonOrderId,
   extractRelatedIdentifier,
-  isShipmentOrRefund
+  isShipmentOrRefund,
+  isDeferredTransaction
 } from '../enrich/enrich-transactions.js';
 import {
   amazonOrderIdWithoutDashes,
   formatPaymentPostedDateKey,
   paymentLookupKey
 } from './s4-payment-posting-api.js';
+import { formatTimestamp } from '../enrich/timezone.js';
 
 /**
  * Build Customer Reference used for Shipment matching: `{orderId}-{shipmentId}`.
@@ -248,6 +250,9 @@ function isReleasedType(transaction, expectedType) {
 }
 
 function isMissingInS4(transaction, salesOrders, creditMemos, postedPayments, timeZone) {
+  if (transaction?.reconcileStatus === 'Revenue Posted') {
+    return false;
+  }
   if (!isShipmentOrRefund(transaction)) {
     return false;
   }
@@ -433,6 +438,9 @@ export function applyS4ReconciliationStatus(
       : indexS4DocumentsByReference(salesOrders, creditMemos);
 
   return (transactions || []).map((tx) => {
+    if (tx?.reconcileStatus === 'Revenue Posted') {
+      return tx;
+    }
     const match = matchReleasedTransactionWithS4(tx, soByRef, cmByRef);
     if (match.isCreated) {
       return {
@@ -449,6 +457,129 @@ export function applyS4ReconciliationStatus(
       salesOrder: null,
       customerReference: null,
       assignment: null
+    };
+  });
+}
+
+
+/**
+ * Extract DEFERRED_TRANSACTION_ID from relatedIdentifiers or direct property.
+ * @param {object} transaction
+ * @returns {string|null}
+ */
+export function extractDeferredTransactionId(transaction) {
+  return (
+    extractRelatedIdentifier(transaction, 'DEFERRED_TRANSACTION_ID') ||
+    extractRelatedIdentifier(transaction, 'DEFERRED_TRANSACTIONID') ||
+    (transaction?.deferredTransactionId ? String(transaction.deferredTransactionId).trim() : null) ||
+    (transaction?.DEFERRED_TRANSACTION_ID ? String(transaction.DEFERRED_TRANSACTION_ID).trim() : null) ||
+    null
+  );
+}
+
+/**
+ * Check if transaction is in RELEASED status (not held / deferred).
+ * @param {object} transaction
+ * @returns {boolean}
+ */
+export function isReleasedTransaction(transaction) {
+  const status = String(transaction?.transactionStatus || '')
+    .toUpperCase()
+    .replace(/[-\s]+/g, '_');
+  return status === 'RELEASED' || (!isDeferredTransaction(transaction) && status !== '');
+}
+
+/**
+ * Check released transactions against S/4HANA ZAMAZON_DEFERRED_TRANSACTIONS RFC (Mode G)
+ * by DEFERRED_TRANSACTION_ID.
+ *
+ * If matched in S/4:
+ * - reconcileStatus = 'Revenue Posted'
+ * - deferredTransactionDate = formatted in PST (America/Los_Angeles)
+ * - salesOrder = null, customerReference = null, assignment = null
+ *
+ * If not matched or no DEFERRED_TRANSACTION_ID:
+ * - left unchanged to continue the standard pipeline (SAP Sales Order / Credit Memo check & address call).
+ *
+ * @param {Array<object>} transactions
+ * @param {object} s4DeferredTransactionsApi
+ * @param {string} [timeZone]
+ * @returns {Promise<Array<object>>}
+ */
+export async function matchReleasedWithDeferredTransactions(
+  transactions = [],
+  s4DeferredTransactionsApi,
+  timeZone = 'America/Los_Angeles'
+) {
+  if (!Array.isArray(transactions) || transactions.length === 0) {
+    return transactions || [];
+  }
+  if (
+    !s4DeferredTransactionsApi ||
+    typeof s4DeferredTransactionsApi.getDeferredTransactions !== 'function'
+  ) {
+    return transactions;
+  }
+
+  // 1. Identify released transactions that have a DEFERRED_TRANSACTION_ID
+  const deferredIds = new Set();
+  for (const tx of transactions) {
+    if (tx?.reconcileStatus === 'Revenue Posted') {
+      continue;
+    }
+    if (!isReleasedTransaction(tx)) {
+      continue;
+    }
+    const defId = extractDeferredTransactionId(tx);
+    if (defId) {
+      deferredIds.add(defId);
+    }
+  }
+
+  if (deferredIds.size === 0) {
+    return transactions;
+  }
+
+  // 2. Query S/4 RFC ZAMAZON_DEFERRED_TRANSACTIONS with MODE=G
+  const rfcResult = await s4DeferredTransactionsApi.getDeferredTransactions([...deferredIds]);
+  const foundMap = new Map();
+  for (const record of rfcResult?.data || []) {
+    const id = String(record?.transactionId || record?.TRANSACTIONID || '').trim();
+    if (id) {
+      foundMap.set(id, record);
+    }
+  }
+
+  if (foundMap.size === 0) {
+    return transactions;
+  }
+
+  // 3. Update matched transactions with ReconcileStatus = "Revenue Posted" and PST date
+  const targetZone = timeZone || 'America/Los_Angeles';
+
+  return transactions.map((tx) => {
+    if (tx?.reconcileStatus === 'Revenue Posted') {
+      return tx;
+    }
+    if (!isReleasedTransaction(tx)) {
+      return tx;
+    }
+    const defId = extractDeferredTransactionId(tx);
+    if (!defId || !foundMap.has(defId)) {
+      return tx;
+    }
+    const rec = foundMap.get(defId);
+    const deferredPst = rec?.postedDate
+      ? formatTimestamp(rec.postedDate, targetZone) || String(rec.postedDate)
+      : null;
+
+    return {
+      ...tx,
+      reconcileStatus: 'Revenue Posted',
+      deferredTransactionDate: deferredPst,
+      salesOrder: tx?.salesOrder ?? null,
+      customerReference: tx?.customerReference ?? null,
+      assignment: tx?.assignment ?? null
     };
   });
 }

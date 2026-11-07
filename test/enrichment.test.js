@@ -913,4 +913,41 @@ describe('enrichTransactions with S/4 reconciliation status', () => {
     assert.equal(enriched.shippingAddress.shippingAddressStatus, 'RESOLVED');
     assert.equal(enriched.shippingAddress.city, 'Denver');
   });
+
+  it('maps deferredTransactionDate and skips address lookup when transaction has deferred match', () => {
+    const transactions = [
+      {
+        transactionId: 'tx-deferred-rel',
+        transactionType: 'Shipment',
+        transactionStatus: 'RELEASED',
+        reconcileStatus: 'Revenue Posted',
+        deferredTransactionDate: '2026-10-13T15:08:07-07:00',
+        salesOrder: null,
+        customerReference: null,
+        assignment: null,
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-2222222-3333333' },
+          { relatedIdentifierName: 'DEFERRED_TRANSACTION_ID', relatedIdentifierValue: 'DEF-100' }
+        ]
+      }
+    ];
+
+    const addressByOrderId = new Map([
+      [
+        '111-2222222-3333333',
+        {
+          status: 'RESOLVED',
+          address: { city: 'Seattle', countryCode: 'US' }
+        }
+      ]
+    ]);
+
+    const [enriched] = enrichTransactions(transactions, addressByOrderId);
+    assert.equal(enriched.reconcileStatus, 'Revenue Posted');
+    assert.equal(enriched.deferredTransactionDate, '2026-10-13T15:08:07-07:00');
+    assert.equal(enriched.salesOrder, null);
+    assert.equal(enriched.shippingAddress.shippingAddressStatus, 'NOT_APPLICABLE');
+    assert.match(enriched.shippingAddress.shippingAddressMessage, /deferred transaction posted in S\/4HANA/);
+    assert.equal(enriched.shippingAddress.city, null);
+  });
 });

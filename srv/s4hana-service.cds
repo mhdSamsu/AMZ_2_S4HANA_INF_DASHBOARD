@@ -78,6 +78,106 @@ service S4HanaService @(
     lookups : many PaymentLookup
   ) returns many PaymentCheckResult;
 
+  type DeferredTransactionParameter {
+    transactionId : String;
+  }
+
+  type DeferredTransactionItem {
+    mandt                : String;
+    transactionId        : String;
+    transactionType      : String;
+    marketplaceId        : String;
+    transactionStatus    : String;
+    finEventGrpId        : String;
+    shipmentId           : String;
+    settlementId         : String;
+    obfuscatedShipmentId : String;
+    orderId              : String;
+    postedDate           : String;
+    totalAmount          : Decimal(15, 2);
+  }
+
+  type DeferredTransactionReturn {
+    type      : String;
+    id        : String;
+    number    : String;
+    message   : String;
+    messageV1 : String;
+    messageV2 : String;
+    messageV3 : String;
+    messageV4 : String;
+  }
+
+  type DeferredTransactionResult {
+    mode         : String;
+    success      : Boolean;
+    recordCount  : Integer;
+    data         : many DeferredTransactionItem;
+    returns      : many DeferredTransactionReturn;
+    destination  : String;
+    functionName : String;
+  }
+
+  /**
+   * ZAMAZON_DEFERRED_TRANSACTIONS — RFC to get (MODE=G) or upsert (MODE=P) deferred transactions in SAP.
+   */
+  action ZAMAZON_DEFERRED_TRANSACTIONS(
+    MODE       : String,
+    mode       : String,
+    PARAMETERS : many DeferredTransactionParameter,
+    parameters : many DeferredTransactionParameter,
+    DATA       : many DeferredTransactionItem,
+    data       : many DeferredTransactionItem
+  ) returns DeferredTransactionResult;
+
+  /**
+   * Convenience action: get deferred transactions from SAP by TRANSACTIONID (MODE=G).
+   */
+  action getDeferredTransactions(
+    transactionIds : many String,
+    parameters     : many DeferredTransactionParameter
+  ) returns DeferredTransactionResult;
+
+  /**
+   * Convenience action: upsert deferred transactions into SAP (MODE=P).
+   */
+  action upsertDeferredTransactions(
+    transactions : many DeferredTransactionItem,
+    data         : many DeferredTransactionItem
+  ) returns DeferredTransactionResult;
+
+  type SyncDeferredTransactionsResult {
+    success                     : Boolean;
+    amazonTransactionsRetrieved : Integer;
+    deferredTransactionsFound   : Integer;
+    s4UpsertSuccess             : Boolean;
+    s4RecordsUpserted           : Integer;
+    s4Returns                   : many DeferredTransactionReturn;
+    transactions                : many DeferredTransactionItem;
+    message                     : String;
+    dryRun                      : Boolean;
+    processTimeMs               : Integer;
+  }
+
+  /**
+   * Sync deferred and deferred_released transactions from Amazon Finances API
+   * and store them in SAP S/4HANA via RFC ZAMAZON_DEFERRED_TRANSACTIONS (MODE=P).
+   */
+  action syncDeferredTransactionsToS4(
+    postedAfter            : String,
+    postedBefore           : String,
+    marketplaceId          : String,
+    transactionStatus      : String,
+    relatedIdentifierName  : String,
+    relatedIdentifierValue : String,
+    transactionTypes       : String,
+    accountType            : String,
+    timezone               : String,
+    dryRun                 : Boolean,
+    mandt                  : String
+  ) returns SyncDeferredTransactionsResult;
+
+
   type SalesOrderKpiSlice {
     count       : Integer;
     totalAmount : Decimal(16, 3);

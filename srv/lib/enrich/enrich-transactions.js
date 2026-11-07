@@ -293,7 +293,9 @@ export function enrichTransactions(
           ? enrichment?.status || 'UNAVAILABLE'
           : 'NOT_APPLICABLE',
       shippingAddressMessage: isRevenuePosted
-        ? 'Address lookup skipped: transaction already posted in S/4HANA.'
+        ? (tx.deferredTransactionDate
+            ? 'Address lookup skipped: deferred transaction posted in S/4HANA.'
+            : 'Address lookup skipped: transaction already posted in S/4HANA.')
         : orderId
           ? enrichment?.message || null
           : 'Transaction has no ORDER_ID related identifier.',
@@ -309,7 +311,8 @@ export function enrichTransactions(
       reconcileStatus: tx.reconcileStatus ?? tx.ReconcileStatus ?? 'Open',
       salesOrder: tx.salesOrder ?? tx.Salesorder ?? null,
       customerReference: tx.customerReference ?? tx.CustomerReference ?? null,
-      assignment: tx.assignment ?? tx.Assignment ?? null
+      assignment: tx.assignment ?? tx.Assignment ?? null,
+      deferredTransactionDate: tx.deferredTransactionDate ?? null
     };
 
     if (detail === RESPONSE_DETAILS.FULL) {

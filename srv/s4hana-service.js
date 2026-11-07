@@ -4,7 +4,11 @@ import cds from '@sap/cds';
 import {
   checkDocumentPosting,
   readCreditMemos,
-  readSalesOrders
+  readSalesOrders,
+  executeDeferredTransactions,
+  getDeferredTransactions,
+  upsertDeferredTransactions,
+  syncDeferredTransactionsToS4
 } from './lib/s4/s4hana-facade.js';
 import { getAmazonSalesOrderKpis } from './lib/s4/s4-sales-order-kpis.js';
 import { getAmazonCreditMemoKpis } from './lib/s4/s4-credit-memo-kpis.js';
@@ -30,6 +34,18 @@ export default class S4HanaService extends cds.ApplicationService {
     );
     this.on('checkDocumentPosting', (req) =>
       handleAction(req, 'checkDocumentPosting', checkDocumentPosting)
+    );
+    this.on('ZAMAZON_DEFERRED_TRANSACTIONS', (req) =>
+      handleAction(req, 'ZAMAZON_DEFERRED_TRANSACTIONS', executeDeferredTransactions)
+    );
+    this.on('getDeferredTransactions', (req) =>
+      handleAction(req, 'getDeferredTransactions', getDeferredTransactions)
+    );
+    this.on('upsertDeferredTransactions', (req) =>
+      handleAction(req, 'upsertDeferredTransactions', upsertDeferredTransactions)
+    );
+    this.on('syncDeferredTransactionsToS4', (req) =>
+      handleAction(req, 'syncDeferredTransactionsToS4', syncDeferredTransactionsToS4)
     );
     this.on('getAmazonSalesOrderKpis', (req) =>
       handleAction(req, 'getAmazonSalesOrderKpis', getAmazonSalesOrderKpis)

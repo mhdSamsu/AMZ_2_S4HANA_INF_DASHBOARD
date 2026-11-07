@@ -10,6 +10,8 @@ import cds from '@sap/cds';
 import { getS4Config } from './s4-config.js';
 import { s4ODataGet, unwrapODataResults } from './s4-http.js';
 import { S4PaymentPostingApi } from './s4-payment-posting-api.js';
+import { S4DeferredTransactionsApi } from './s4-deferred-transactions-api.js';
+import { syncDeferredTransactionsToS4 } from '../enrich/sync-deferred-transactions.js';
 import {
   buildCurrentDateOnlyFilter,
   formatODataDates,
@@ -47,7 +49,8 @@ async function getApis() {
     shared = getS4Config()
       .then((config) => ({
         config,
-        paymentPostingApi: new S4PaymentPostingApi(config)
+        paymentPostingApi: new S4PaymentPostingApi(config),
+        deferredTransactionsApi: new S4DeferredTransactionsApi(config)
       }))
       .catch((error) => {
         shared = null;
@@ -114,6 +117,64 @@ export async function checkDocumentPosting(params = {}) {
   });
   return results;
 }
+
+/**
+ * Execute ZAMAZON_DEFERRED_TRANSACTIONS RFC (MODE G or P).
+ * @param {object} params
+ */
+export async function executeDeferredTransactions(params = {}) {
+  const { deferredTransactionsApi } = await getApis();
+  const res = await deferredTransactionsApi.execute(params);
+  LOG.info('ZAMAZON_DEFERRED_TRANSACTIONS completed', {
+    mode: res.mode,
+    recordCount: res.recordCount,
+    success: res.success
+  });
+  return res;
+}
+
+/**
+ * Convenience getter for deferred transactions (MODE=G).
+ * @param {object} params
+ */
+export async function getDeferredTransactions(params = {}) {
+  const { deferredTransactionsApi } = await getApis();
+  const rawParams =
+    params.parameters ||
+    params.PARAMETERS ||
+    params.transactionIds ||
+    params.transactions ||
+    [];
+  const res = await deferredTransactionsApi.getDeferredTransactions(rawParams);
+  LOG.info('getDeferredTransactions completed', {
+    recordCount: res.recordCount,
+    success: res.success
+  });
+  return res;
+}
+
+/**
+ * Convenience upsert for deferred transactions (MODE=P).
+ * @param {object} params
+ */
+export async function upsertDeferredTransactions(params = {}) {
+  const { deferredTransactionsApi } = await getApis();
+  const rawData =
+    params.data ||
+    params.DATA ||
+    params.transactions ||
+    params.records ||
+    [];
+  const res = await deferredTransactionsApi.upsertDeferredTransactions(rawData);
+  LOG.info('upsertDeferredTransactions completed', {
+    recordCount: res.recordCount,
+    success: res.success
+  });
+  return res;
+}
+
+export { syncDeferredTransactionsToS4 };
+
 
 /**
  * @param {import('@sap/cds').Request} req

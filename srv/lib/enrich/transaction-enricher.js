@@ -31,6 +31,8 @@ import { AddressResolver } from '../address/address-resolver.js';
 import { S4SalesOrderApi } from '../s4/s4-sales-order-api.js';
 import { S4CreditMemoApi } from '../s4/s4-credit-memo-api.js';
 import { S4PaymentPostingApi, paymentLookupKey } from '../s4/s4-payment-posting-api.js';
+import { S4DeferredTransactionsApi } from '../s4/s4-deferred-transactions-api.js';
+import { syncDeferredTransactionsToS4 } from './sync-deferred-transactions.js';
 import {
   validateListTransactionsParams,
   validateListFinancialEventGroupsParams,
@@ -50,7 +52,8 @@ import {
   filterMissingTransactions,
   isReleasedShipment,
   isReleasedRefund,
-  applyS4ReconciliationStatus
+  applyS4ReconciliationStatus,
+  matchReleasedWithDeferredTransactions
 } from '../s4/s4-sales-order-match.js';
 import { calendarDayRange, formatTimestamp, resolveTimezone } from './timezone.js';
 import {
@@ -111,7 +114,8 @@ function createServices() {
       }),
       s4SalesOrderApi: new S4SalesOrderApi(s4Config),
       s4CreditMemoApi: new S4CreditMemoApi(s4Config),
-      s4PaymentPostingApi: new S4PaymentPostingApi(s4Config)
+      s4PaymentPostingApi: new S4PaymentPostingApi(s4Config),
+      s4DeferredTransactionsApi: new S4DeferredTransactionsApi(s4Config)
     };
   });
 }
@@ -487,8 +491,9 @@ async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
     s4SalesOrderApi,
     s4CreditMemoApi,
     s4PaymentPostingApi,
+    s4DeferredTransactionsApi,
     timezone: configuredTimezone
-  } = await getServices();
+  } = options?.services || (await getServices());
   const timeZone = resolveRequestTimezone(rawParams || {}, configuredTimezone);
   const processStart = formatTimestamp(processStartMs, timeZone);
 
@@ -518,10 +523,31 @@ async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
   let working = transactions;
   let s4Metrics = null;
 
-  // 1. Check Released transactions (Shipment and Refund) in S/4HANA
+  // 1. Check Released transactions in S/4HANA ZAMAZON_DEFERRED_TRANSACTIONS RFC (Mode G) by DEFERRED_TRANSACTION_ID
   stepStartMs = Date.now();
-  const releasedShipments = working.filter(isReleasedShipment);
-  const releasedRefunds = working.filter(isReleasedRefund);
+  working = await matchReleasedWithDeferredTransactions(
+    working,
+    s4DeferredTransactionsApi,
+    'America/Los_Angeles'
+  );
+  const deferredMatchedCount = working.filter(
+    (tx) => tx.reconcileStatus === 'Revenue Posted' && tx.deferredTransactionDate
+  ).length;
+  if (deferredMatchedCount > 0) {
+    logStepCompleted('Match Deferred S/4', stepStartMs, timeZone, {
+      transactionCount: working.length,
+      deferredMatchedCount
+    });
+  }
+
+  // 2. Check Released transactions (Shipment and Refund) in S/4HANA
+  stepStartMs = Date.now();
+  const releasedShipments = working.filter(
+    (tx) => tx.reconcileStatus !== 'Revenue Posted' && isReleasedShipment(tx)
+  );
+  const releasedRefunds = working.filter(
+    (tx) => tx.reconcileStatus !== 'Revenue Posted' && isReleasedRefund(tx)
+  );
   const shipmentRefs = collectShipmentCustomerReferences(releasedShipments);
   const refundIds = collectRefundLookupKeys(releasedRefunds);
 
@@ -734,5 +760,7 @@ export async function getStandardTransactions(params = {}, servicesOverride = nu
     ...(result.errors ? { errors: result.errors } : {})
   };
 }
+
+export { syncDeferredTransactionsToS4 };
 
 

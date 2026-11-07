@@ -11,8 +11,12 @@ import express from 'express';
 import dotenv from 'dotenv';
 import compression from 'compression';
 import cds from '@sap/cds';
-import { createXmlAcceptMiddleware } from './lib/http/xml-accept-middleware.js';
+import { createXmlAcceptMiddleware, wantsXml } from './lib/http/xml-accept-middleware.js';
 import { getS4Config } from './lib/s4/s4-config.js';
+import { S4DeferredTransactionsApi } from './lib/s4/s4-deferred-transactions-api.js';
+import { syncDeferredTransactionsToS4 } from './lib/enrich/sync-deferred-transactions.js';
+import { jsonToXml } from './lib/http/json-to-xml.js';
+import { sanitizeErrorMessage } from './lib/shared/error-mapping.js';
 
 loadLocalEnvFile();
 
@@ -85,7 +89,86 @@ cds.on('bootstrap', (app) => {
     res.redirect('/logout.html');
   });
 
+  
+  // REST Endpoint to fetch deferred & deferred_released transactions from Amazon and sync to S/4 via RFC
+  app.post(
+    ['/api/amazon/sync-deferred-transactions', '/api/s4/sync-deferred-transactions'],
+    express.json({ limit: '10mb' }),
+    async (req, res) => {
+      try {
+        const payload = Object.assign({}, req.query, req.body);
+        const result = await syncDeferredTransactionsToS4(payload);
+        if (wantsXml(req) || req.is('xml') || String(req.headers['content-type'] || '').includes('xml')) {
+          const xml = jsonToXml(result, 'SyncDeferredTransactionsResult');
+          res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+          return res.status(200).send(xml);
+        }
+        return res.status(200).json(result);
+      } catch (error) {
+        cds.log('server').error('syncDeferredTransactionsToS4 failed', {
+          code: error.code,
+          message: error.message,
+          detail: error.detail || error.cause?.message
+        });
+        const statusCode = error.statusCode || error.status || 500;
+        return res.status(statusCode).json({
+          error: {
+            code: error.code || 'SYNC_ERROR',
+            message: error.message || 'Deferred transactions sync failed',
+            detail: error.detail || undefined
+          }
+        });
+      }
+    }
+  );
+
   // Serve static files from dashboard webapp so /logout.html and favicon can be reached at root
+    // REST Endpoint for SAP RFC ZAMAZON_DEFERRED_TRANSACTIONS
+  // Supports both raw SOAP XML and JSON payloads
+  app.post(
+    ['/api/s4/deferred-transactions', '/api/s4/ZAMAZON_DEFERRED_TRANSACTIONS'],
+    express.text({ type: ['text/xml', 'application/xml', 'text/plain'], limit: '10mb' }),
+    express.json({ limit: '10mb' }),
+    async (req, res) => {
+      try {
+        const s4Config = await getS4Config();
+        const api = new S4DeferredTransactionsApi(s4Config);
+        const isXmlInput = typeof req.body === 'string' && req.body.trim().startsWith('<');
+
+        if (isXmlInput) {
+          const result = await api.execute(req.body);
+          if (wantsXml(req) || req.is('xml') || String(req.headers['content-type'] || '').includes('xml')) {
+            res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+            return res.status(200).send(result.rawXml);
+          }
+          return res.status(200).json(result);
+        }
+
+        const result = await api.execute(req.body || {});
+        if (wantsXml(req)) {
+          const xml = jsonToXml(result, 'ZAMAZON_DEFERRED_TRANSACTIONS_RESULT');
+          res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+          return res.status(200).send(xml);
+        }
+        return res.status(200).json(result);
+      } catch (error) {
+        cds.log('server').error('ZAMAZON_DEFERRED_TRANSACTIONS failed', {
+          code: error.code,
+          message: error.message,
+          detail: error.detail || error.cause?.response?.data
+        });
+        const statusCode = error.statusCode || error.status || 500;
+        return res.status(statusCode).json({
+          error: {
+            code: error.code || 'S4_API_ERROR',
+            message: error.message || 'S/4HANA deferred-transactions request failed',
+            detail: error.detail || undefined
+          }
+        });
+      }
+    }
+  );
+
   const webappDir = resolve(process.cwd(), 'app/dashboard/webapp');
   if (existsSync(webappDir)) {
     // Override CAP default /favicon.ico with Nordic Naturals favicon

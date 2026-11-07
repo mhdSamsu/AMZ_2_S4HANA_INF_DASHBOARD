@@ -13,7 +13,10 @@ import {
   isTransactionPostedInS4,
   matchReleasedTransactionWithS4,
   applyS4ReconciliationStatus,
-  indexS4DocumentsByReference
+  indexS4DocumentsByReference,
+  extractDeferredTransactionId,
+  isReleasedTransaction,
+  matchReleasedWithDeferredTransactions
 } from '../srv/lib/s4/s4-sales-order-match.js';
 import {
   amazonOrderIdWithoutDashes,
@@ -900,5 +903,143 @@ describe('matchReleasedTransactionWithS4 and applyS4ReconciliationStatus', () =>
     // 4. Deferred Shipment
     assert.equal(result[3].reconcileStatus, 'Open');
     assert.equal(result[3].salesOrder, null);
+  });
+});
+
+describe('matchReleasedWithDeferredTransactions and deferred RFC matching', () => {
+  it('extractDeferredTransactionId extracts from relatedIdentifiers or properties', () => {
+    assert.equal(
+      extractDeferredTransactionId({
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'DEFERRED_TRANSACTION_ID', relatedIdentifierValue: 'DEF-100' }
+        ]
+      }),
+      'DEF-100'
+    );
+    assert.equal(
+      extractDeferredTransactionId({
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'DEFERRED_TRANSACTIONID', relatedIdentifierValue: 'DEF-200' }
+        ]
+      }),
+      'DEF-200'
+    );
+    assert.equal(
+      extractDeferredTransactionId({
+        deferredTransactionId: 'DEF-300'
+      }),
+      'DEF-300'
+    );
+    assert.equal(
+      extractDeferredTransactionId({
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-2222222-3333333' }
+        ]
+      }),
+      null
+    );
+  });
+
+  it('matches released transactions with S/4 ZAMAZON_DEFERRED_TRANSACTIONS RFC (Mode G)', async () => {
+    const transactions = [
+      {
+        transactionId: 'rel-tx-1',
+        transactionType: 'Shipment',
+        transactionStatus: 'RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'DEFERRED_TRANSACTION_ID', relatedIdentifierValue: 'DEF-MATCH' },
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-1111111-1111111' },
+          { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'SHIP-1' }
+        ]
+      },
+      {
+        transactionId: 'rel-tx-2',
+        transactionType: 'Refund',
+        transactionStatus: 'RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'DEFERRED_TRANSACTION_ID', relatedIdentifierValue: 'DEF-NOMATCH' },
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-2222222-2222222' }
+        ]
+      },
+      {
+        transactionId: 'def-tx-3',
+        transactionType: 'Shipment',
+        transactionStatus: 'DEFERRED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'DEFERRED_TRANSACTION_ID', relatedIdentifierValue: 'DEF-MATCH' }
+        ]
+      }
+    ];
+
+    let queriedIds = null;
+    const fakeApi = {
+      async getDeferredTransactions(ids) {
+        queriedIds = ids;
+        return {
+          success: true,
+          data: [
+            {
+              transactionId: 'DEF-MATCH',
+              postedDate: '2026-10-13T22:08:07Z',
+              totalAmount: '13.00'
+            }
+          ]
+        };
+      }
+    };
+
+    const result = await matchReleasedWithDeferredTransactions(transactions, fakeApi, 'America/Los_Angeles');
+
+    // Only released transactions with DEFERRED_TRANSACTION_ID queried
+    assert.deepEqual(queriedIds, ['DEF-MATCH', 'DEF-NOMATCH']);
+
+    // 1. Matched released transaction -> Revenue Posted + deferredTransactionDate in PST
+    assert.equal(result[0].reconcileStatus, 'Revenue Posted');
+    assert.equal(result[0].deferredTransactionDate, '2026-10-13T15:08:07-07:00');
+    assert.equal(result[0].salesOrder, null);
+    assert.equal(result[0].customerReference, null);
+
+    // 2. Unmatched released transaction -> left unchanged
+    assert.equal(result[1].reconcileStatus, undefined);
+    assert.equal(result[1].deferredTransactionDate, undefined);
+
+    // 3. Deferred transaction -> left unchanged (not queried)
+    assert.equal(result[2].reconcileStatus, undefined);
+  });
+
+  it('preserves existing Revenue Posted status in applyS4ReconciliationStatus', () => {
+    const transactions = [
+      {
+        transactionId: 'rel-1',
+        transactionType: 'Shipment',
+        transactionStatus: 'RELEASED',
+        reconcileStatus: 'Revenue Posted',
+        deferredTransactionDate: '2026-10-13T15:08:07-07:00'
+      },
+      {
+        transactionId: 'rel-2',
+        transactionType: 'Shipment',
+        transactionStatus: 'RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '999-0000000-0000000' },
+          { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'OPEN1' }
+        ]
+      }
+    ];
+
+    const result = applyS4ReconciliationStatus(transactions, [], []);
+    assert.equal(result[0].reconcileStatus, 'Revenue Posted');
+    assert.equal(result[0].deferredTransactionDate, '2026-10-13T15:08:07-07:00');
+    assert.equal(result[1].reconcileStatus, 'Open');
+  });
+
+  it('filterMissingTransactions drops transactions with Revenue Posted', () => {
+    const tx = {
+      transactionType: 'Shipment',
+      transactionStatus: 'RELEASED',
+      reconcileStatus: 'Revenue Posted'
+    };
+    const missing = filterMissingTransactions([tx], [], [], new Set());
+    assert.deepEqual(missing, []);
   });
 });

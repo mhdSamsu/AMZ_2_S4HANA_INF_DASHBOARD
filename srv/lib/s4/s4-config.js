@@ -34,6 +34,7 @@ export const DEFAULT_KPI_PAGE_SIZE = 500;
 export const DEFAULT_KPI_MAX_PAGES = 40;
 export const DEFAULT_AMOUNT_TOLERANCE = 0.01;
 export const DEFAULT_RESPONSE_TIMEZONE = 'America/Los_Angeles';
+export const DEFAULT_DEFERRED_RFC_FUNCTION = 'ZAMAZON_DEFERRED_TRANSACTIONS';
 
 let cached;
 let cachedAtMs = 0;
@@ -248,6 +249,12 @@ async function loadS4Config() {
     paymentRfcBatchSize: Number(cfg('S4_PAYMENT_RFC_BATCH_SIZE', '50')),
     paymentRfcConcurrency: Number(cfg('S4_PAYMENT_RFC_CONCURRENCY', '5')),
     paymentItemNoAcc: cfg('S4_PAYMENT_ITEMNO_ACC', '0000000001'),
-    paymentRfcSoapAction: cfg('S4_PAYMENT_RFC_SOAP_ACTION', undefined)
+    paymentRfcSoapAction: cfg('S4_PAYMENT_RFC_SOAP_ACTION', undefined),
+    deferredRfcPath: cfg('S4_DEFERRED_RFC_PATH', '/sap/bc/soap/rfc'),
+    deferredRfcFunction: cfg('S4_DEFERRED_RFC_FUNCTION', DEFAULT_DEFERRED_RFC_FUNCTION),
+    deferredRfcSoapAction: cfg('S4_DEFERRED_RFC_SOAP_ACTION', undefined),
+    deferredRfcBatchSize: Number(cfg('S4_DEFERRED_RFC_BATCH_SIZE', '1000')),
+    deferredRfcConcurrency: Number(cfg('S4_DEFERRED_RFC_CONCURRENCY', '5')),
+    sapClient: firstNonEmpty(process.env.S4_SAP_CLIENT, props['sap-client'], '100')
   };
 }
