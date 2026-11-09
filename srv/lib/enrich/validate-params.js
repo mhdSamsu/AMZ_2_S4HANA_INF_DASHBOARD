@@ -20,13 +20,41 @@ import {
 } from './enrich-transactions.js';
 import { validationError } from '../shared/app-error.js';
 
-const TRANSACTION_STATUSES = new Set(['DEFERRED', 'RELEASED']);
+const TRANSACTION_STATUSES = new Set(['DEFERRED', 'RELEASED', 'DEFERRED_RELEASED']);
 const RELATED_IDENTIFIER_NAMES = new Set(['ORDER_ID', 'FINANCIAL_EVENT_GROUP_ID']);
 const MAX_RANGE_DAYS = 180;
 const MAX_TRANSACTION_TYPES = 50;
 const TOKEN_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 /** Amazon accountType can be a display name, e.g. "Standard Orders". */
 const ACCOUNT_TYPE_PATTERN = /^[A-Za-z][A-Za-z0-9 _-]{0,80}$/;
+
+/**
+ * Normalize transactionStatus filter.
+ * Accepts 'DEFERRED', 'RELEASED', 'DEFERRED_RELEASED',
+ * and common variations like 'DEFERRED_RELEASE', 'Deferred Release'.
+ * @param {unknown} value
+ * @returns {string|undefined}
+ */
+export function normalizeTransactionStatus(value) {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  const raw = String(value).trim();
+  if (!raw) {
+    return undefined;
+  }
+  const upper = raw.toUpperCase().replace(/[-\s]+/g, '_');
+  if (upper === 'DEFERRED') {
+    return 'DEFERRED';
+  }
+  if (upper === 'RELEASED') {
+    return 'RELEASED';
+  }
+  if (upper === 'DEFERRED_RELEASED' || upper === 'DEFERRED_RELEASE') {
+    return 'DEFERRED_RELEASED';
+  }
+  return raw;
+}
 
 /**
  * @param {object} params
@@ -95,7 +123,8 @@ export function validateListTransactionsParams(params = {}, options = {}) {
     }
   }
 
-  if (transactionStatus && !TRANSACTION_STATUSES.has(transactionStatus)) {
+  const normalizedStatus = normalizeTransactionStatus(transactionStatus);
+  if (normalizedStatus && !TRANSACTION_STATUSES.has(normalizedStatus)) {
     throw validationError(
       `transactionStatus must be one of: ${[...TRANSACTION_STATUSES].join(', ')}`
     );
@@ -126,7 +155,7 @@ export function validateListTransactionsParams(params = {}, options = {}) {
     postedAfter: after ? after.toISOString() : undefined,
     postedBefore: before ? before.toISOString() : undefined,
     marketplaceId: marketplaceId || undefined,
-    transactionStatus: transactionStatus || undefined,
+    transactionStatus: normalizedStatus || undefined,
     relatedIdentifierName: relatedIdentifierName || undefined,
     relatedIdentifierValue: relatedIdentifierValue || undefined,
     transactionTypes: transactionTypesNormalized,
@@ -387,7 +416,8 @@ export function validateStandardListTransactionsParams(params = {}, options = {}
   }
 
   const VALID_STATUSES = new Set(['DEFERRED', 'RELEASED', 'DEFERRED_RELEASED']);
-  if (transactionStatus && !VALID_STATUSES.has(transactionStatus)) {
+  const normalizedStatus = normalizeTransactionStatus(transactionStatus);
+  if (normalizedStatus && !VALID_STATUSES.has(normalizedStatus)) {
     throw validationError(
       `transactionStatus must be one of: ${[...VALID_STATUSES].join(', ')}`
     );
@@ -401,7 +431,7 @@ export function validateStandardListTransactionsParams(params = {}, options = {}
     postedAfter: after ? after.toISOString() : undefined,
     postedBefore: before ? before.toISOString() : undefined,
     marketplaceId: marketplaceId || undefined,
-    transactionStatus: transactionStatus || undefined,
+    transactionStatus: normalizedStatus || undefined,
     relatedIdentifierName: relatedIdentifierName || undefined,
     relatedIdentifierValue: relatedIdentifierValue || undefined,
     nextToken: nextToken ? String(nextToken).trim() : undefined

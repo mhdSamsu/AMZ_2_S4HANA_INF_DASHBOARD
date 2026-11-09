@@ -154,20 +154,19 @@ export function createTransactionKeepFilter(filters = {}) {
  * Currently deferred (funds not yet released).
  */
 export function isDeferredTransaction(transaction) {
-  return String(transaction?.transactionStatus || '').toUpperCase() === 'DEFERRED';
+  const status = String(transaction?.transactionStatus || '').toUpperCase().replace(/[-\s]+/g, '_');
+  return status === 'DEFERRED' || status === 'DEFERRED_RELEASED' || status === 'DEFERRED_RELEASE';
 }
 
-/** Amazon DEFERRED_RELEASED rows are ignored (not returned). */
-function isDeferredReleasedTransaction(transaction) {
-  return (
-    String(transaction?.transactionStatus || '').toUpperCase() ===
-    'DEFERRED_RELEASED'
-  );
+/** Amazon DEFERRED_RELEASED rows. */
+export function isDeferredReleasedTransaction(transaction) {
+  const status = String(transaction?.transactionStatus || '').toUpperCase().replace(/[-\s]+/g, '_');
+  return status === 'DEFERRED_RELEASED' || status === 'DEFERRED_RELEASE';
 }
 
 /**
  * Split enriched transactions into deferred vs released lists.
- * DEFERRED_RELEASED is dropped.
+ * Both DEFERRED and DEFERRED_RELEASED rows are added to the deferred list.
  * @returns {{ deferred: object[], released: object[] }}
  */
 export function partitionByTransactionStatus(transactions) {
@@ -175,10 +174,7 @@ export function partitionByTransactionStatus(transactions) {
   const released = [];
 
   for (const tx of transactions || []) {
-    if (isDeferredReleasedTransaction(tx)) {
-      continue;
-    }
-    if (isDeferredTransaction(tx)) {
+    if (isDeferredTransaction(tx) || isDeferredReleasedTransaction(tx)) {
       deferred.push(tx);
     } else {
       released.push(tx);
@@ -279,8 +275,10 @@ export function enrichTransactions(
 ) {
   const detail = normalizeResponseDetail(options.responseDetail);
   return transactions.map((tx) => {
+    const isRevenuePosted =
+      tx.reconcileStatus === 'Revenue Posted' || tx.ReconcileStatus === 'Revenue Posted';
     const orderId = extractAmazonOrderId(tx);
-    const enrichment = orderId ? addressByOrderId.get(orderId) : null;
+    const enrichment = (!isRevenuePosted && orderId) ? addressByOrderId.get(orderId) : null;
     const rawLastUpdate =
       enrichment?.lastUpdatedTime ||
       enrichment?.lastUpdateDate ||
@@ -289,12 +287,18 @@ export function enrichTransactions(
       null;
     const shippingAddress = {
       orderId,
-      shippingAddressStatus: orderId
-        ? enrichment?.status || 'UNAVAILABLE'
-        : 'NOT_APPLICABLE',
-      shippingAddressMessage: orderId
-        ? enrichment?.message || null
-        : 'Transaction has no ORDER_ID related identifier.',
+      shippingAddressStatus: isRevenuePosted
+        ? 'NOT_APPLICABLE'
+        : orderId
+          ? enrichment?.status || 'UNAVAILABLE'
+          : 'NOT_APPLICABLE',
+      shippingAddressMessage: isRevenuePosted
+        ? (tx.deferredTransactionDate
+            ? 'Address lookup skipped: deferred transaction posted in S/4HANA.'
+            : 'Address lookup skipped: transaction already posted in S/4HANA.')
+        : orderId
+          ? enrichment?.message || null
+          : 'Transaction has no ORDER_ID related identifier.',
       city: enrichment?.address?.city ?? null,
       stateOrRegion: enrichment?.address?.stateOrRegion ?? null,
       countryCode: enrichment?.address?.countryCode ?? null,
@@ -303,9 +307,18 @@ export function enrichTransactions(
     };
     const postedDate = formatPostedDate(tx.postedDate, timeZone);
 
+    const reconcileFields = {
+      reconcileStatus: tx.reconcileStatus ?? tx.ReconcileStatus ?? 'Open',
+      salesOrder: tx.salesOrder ?? tx.Salesorder ?? null,
+      customerReference: tx.customerReference ?? tx.CustomerReference ?? null,
+      assignment: tx.assignment ?? tx.Assignment ?? null,
+      deferredTransactionDate: tx.deferredTransactionDate ?? null
+    };
+
     if (detail === RESPONSE_DETAILS.FULL) {
       return {
         ...tx,
+        ...reconcileFields,
         postedDate,
         shippingAddress
       };
@@ -325,7 +338,8 @@ export function enrichTransactions(
       marketplaceDetails: tx.marketplaceDetails ?? null,
       contexts: Array.isArray(tx.contexts) ? tx.contexts : [],
       items: projectSlimItems(tx),
-      shippingAddress
+      shippingAddress,
+      ...reconcileFields
     };
   });
 }

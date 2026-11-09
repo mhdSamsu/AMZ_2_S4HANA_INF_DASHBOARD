@@ -31,6 +31,8 @@ import { AddressResolver } from '../address/address-resolver.js';
 import { S4SalesOrderApi } from '../s4/s4-sales-order-api.js';
 import { S4CreditMemoApi } from '../s4/s4-credit-memo-api.js';
 import { S4PaymentPostingApi, paymentLookupKey } from '../s4/s4-payment-posting-api.js';
+import { S4DeferredTransactionsApi } from '../s4/s4-deferred-transactions-api.js';
+import { syncDeferredTransactionsToS4 } from './sync-deferred-transactions.js';
 import {
   validateListTransactionsParams,
   validateListFinancialEventGroupsParams,
@@ -47,7 +49,11 @@ import {
   collectShipmentCustomerReferences,
   collectRefundLookupKeys,
   collectReleasedPaymentLookups,
-  filterMissingTransactions
+  filterMissingTransactions,
+  isReleasedShipment,
+  isReleasedRefund,
+  applyS4ReconciliationStatus,
+  matchReleasedWithDeferredTransactions
 } from '../s4/s4-sales-order-match.js';
 import { calendarDayRange, formatTimestamp, resolveTimezone } from './timezone.js';
 import {
@@ -108,7 +114,8 @@ function createServices() {
       }),
       s4SalesOrderApi: new S4SalesOrderApi(s4Config),
       s4CreditMemoApi: new S4CreditMemoApi(s4Config),
-      s4PaymentPostingApi: new S4PaymentPostingApi(s4Config)
+      s4PaymentPostingApi: new S4PaymentPostingApi(s4Config),
+      s4DeferredTransactionsApi: new S4DeferredTransactionsApi(s4Config)
     };
   });
 }
@@ -194,13 +201,13 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
   const rawOrderIdInput = String(rawParams?.orderId || rawParams?.relatedIdentifierValue || '').trim();
   const orderIds = rawOrderIdInput
     ? Array.from(
-        new Set(
-          rawOrderIdInput
-            .split(/[,\s;]+/)
-            .map((s) => s.trim())
-            .filter(Boolean)
-        )
+      new Set(
+        rawOrderIdInput
+          .split(/[,\s;]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
       )
+    )
     : [];
   const isMultiOrder = orderIds.length > 1;
   const isSingleOrder = orderIds.length === 1;
@@ -484,8 +491,9 @@ async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
     s4SalesOrderApi,
     s4CreditMemoApi,
     s4PaymentPostingApi,
+    s4DeferredTransactionsApi,
     timezone: configuredTimezone
-  } = await getServices();
+  } = options?.services || (await getServices());
   const timeZone = resolveRequestTimezone(rawParams || {}, configuredTimezone);
   const processStart = formatTimestamp(processStartMs, timeZone);
 
@@ -515,14 +523,54 @@ async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
   let working = transactions;
   let s4Metrics = null;
 
-  if (deltaOnly) {
-    stepStartMs = Date.now();
-    const shipmentRefs = collectShipmentCustomerReferences(working);
-    const refundIds = collectRefundLookupKeys(working);
-    const [salesOrders, creditMemos] = await Promise.all([
-      s4SalesOrderApi.findByCustomerReferences(shipmentRefs),
-      s4CreditMemoApi.findByCustomerReferences(refundIds)
+  // 1. Check Released transactions in S/4HANA ZAMAZON_DEFERRED_TRANSACTIONS RFC (Mode G) by DEFERRED_TRANSACTION_ID
+  stepStartMs = Date.now();
+  working = await matchReleasedWithDeferredTransactions(
+    working,
+    s4DeferredTransactionsApi,
+    'America/Los_Angeles'
+  );
+  const deferredMatchedCount = working.filter(
+    (tx) => tx.reconcileStatus === 'Revenue Posted' && tx.deferredTransactionDate
+  ).length;
+  if (deferredMatchedCount > 0) {
+    logStepCompleted('Match Deferred S/4', stepStartMs, timeZone, {
+      transactionCount: working.length,
+      deferredMatchedCount
+    });
+  }
+
+  // 2. Check Released transactions (Shipment and Refund) in S/4HANA
+  stepStartMs = Date.now();
+  const releasedShipments = working.filter(
+    (tx) => tx.reconcileStatus !== 'Revenue Posted' && isReleasedShipment(tx)
+  );
+  const releasedRefunds = working.filter(
+    (tx) => tx.reconcileStatus !== 'Revenue Posted' && isReleasedRefund(tx)
+  );
+  const shipmentRefs = collectShipmentCustomerReferences(releasedShipments);
+  const refundIds = collectRefundLookupKeys(releasedRefunds);
+
+  let salesOrders = [];
+  let creditMemos = [];
+
+  if (shipmentRefs.length > 0 || refundIds.length > 0) {
+    [salesOrders, creditMemos] = await Promise.all([
+      shipmentRefs.length > 0
+        ? s4SalesOrderApi.findByCustomerReferences(shipmentRefs)
+        : Promise.resolve([]),
+      refundIds.length > 0
+        ? s4CreditMemoApi.findByCustomerReferences(refundIds)
+        : Promise.resolve([])
     ]);
+  }
+
+  // 2. Assign ReconcileStatus and S/4 document fields:
+  //    - If available in S4Hana: ReconcileStatus = "Revenue Posted", Salesorder number, customer reference, Assignment
+  //    - If not available in S4Hana: ReconcileStatus = "Open"
+  working = applyS4ReconciliationStatus(working, salesOrders, creditMemos);
+
+  if (deltaOnly) {
     const paymentLookups = collectReleasedPaymentLookups(
       working,
       salesOrders,
@@ -548,12 +596,30 @@ async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
       amzShipmentRefunds: beforeCount,
       deltaCount: working.length
     };
+    logStepCompleted('Match S/4 Delta', stepStartMs, timeZone, s4Metrics);
+  } else {
+    const revenuePostedCount = working.filter(
+      (tx) => tx.reconcileStatus === 'Revenue Posted'
+    ).length;
+    s4Metrics = {
+      s4ShipmentRefs: shipmentRefs.length,
+      s4RefundRefs: refundIds.length,
+      s4SalesOrders: salesOrders.length,
+      s4CreditMemos: creditMemos.length,
+      revenuePostedCount,
+      openCount: working.length - revenuePostedCount
+    };
     logStepCompleted('Match S/4', stepStartMs, timeZone, s4Metrics);
   }
 
-  // Address lookup is ORDER_ID-keyed; txs without ORDER_ID stay NOT_APPLICABLE.
+  // 3. Address resolution:
+  //    Ignore Amazon address API call for Revenue Posted transactions.
+  //    Only call Amazon address API for Open transactions.
+  const transactionsNeedingAddress = working.filter(
+    (tx) => tx.reconcileStatus !== 'Revenue Posted'
+  );
   const orderIds = [
-    ...new Set(working.map(extractAmazonOrderId).filter(Boolean))
+    ...new Set(transactionsNeedingAddress.map(extractAmazonOrderId).filter(Boolean))
   ];
 
   stepStartMs = Date.now();
@@ -607,7 +673,10 @@ async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
   return {
     deferred: summarizeTransactionGroup(deferred, {
       ...summaryPeriod,
-      transactionStatus: 'DEFERRED'
+      transactionStatus:
+        params.transactionStatus === 'DEFERRED_RELEASED'
+          ? 'DEFERRED_RELEASED'
+          : 'DEFERRED'
     }),
     released: summarizeTransactionGroup(released, {
       ...summaryPeriod,
@@ -691,5 +760,7 @@ export async function getStandardTransactions(params = {}, servicesOverride = nu
     ...(result.errors ? { errors: result.errors } : {})
   };
 }
+
+export { syncDeferredTransactionsToS4 };
 
 

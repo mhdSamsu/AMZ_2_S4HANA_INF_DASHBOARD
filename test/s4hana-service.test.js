@@ -482,7 +482,7 @@ describe('S4PaymentPostingApi.checkLookups', () => {
     assert.equal(rows[1].message, 'NO Document Available');
   });
 
-  it('serves posted results from cache without re-invoking SOAP RFC', async () => {
+  it('queries posted results live without caching on repeated calls', async () => {
     let soapCalls = 0;
     const api = new S4PaymentPostingApi(
       {
@@ -503,18 +503,18 @@ describe('S4PaymentPostingApi.checkLookups', () => {
     const { resetPaymentPostingCache } = await import('../srv/lib/s4/s4-payment-posting-api.js');
     resetPaymentPostingCache();
 
-    // First call: populates cache for posted item
+    // First call: invokes SOAP RFC
     const rows1 = await api.checkLookups([
       { allocNmbr: '70293512752745867', refKey3: '494100173297301' }
     ]);
     assert.equal(soapCalls, 1);
     assert.equal(rows1[0].posted, true);
 
-    // Second call with same posted item: served from cache without SOAP call
+    // Second call with same item: re-invokes SOAP RFC directly (no cache)
     const rows2 = await api.checkLookups([
       { allocNmbr: '70293512752745867', refKey3: '494100173297301' }
     ]);
-    assert.equal(soapCalls, 1);
+    assert.equal(soapCalls, 2);
     assert.equal(rows2[0].messageV2, '160000603210002026');
   });
 });

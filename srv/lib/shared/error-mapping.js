@@ -55,6 +55,9 @@ export function mapErrorToCds(req, error, { upstreamName = 'Amazon SP-API' } = {
       code
     );
   }
+  if (code === 'S4_AUTH_ERROR') {
+    return req.error(403, error.message, code);
+  }
   if (status === 401 || status === 403) {
     return req.error(403, `Not authorized to call ${upstreamName}.`, code);
   }

@@ -25,7 +25,9 @@
     "build": "cds build --production",
     "start": "cds-serve",
     "watch": "cds watch",
-    "test": "node --test test/**/*.test.js"
+    "test": "node --test test/**/*.test.js",
+    "mbt:build": "mbt build",
+    "deploy": "cf deploy mta_archives/OTC_I011_AMZ_Transactions_Enricher_1.0.0.mtar"
   },
   "private": true,
   "cds": {

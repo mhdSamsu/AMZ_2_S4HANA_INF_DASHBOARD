@@ -8,6 +8,7 @@ import {
   listAmazonS4ExceptionKpis,
   listFinancialEventGroups,
   getStandardTransactions,
+  syncDeferredTransactionsToS4,
   getServices,
   resetServicesCache
 } from './lib/enrich/transaction-enricher.js';
@@ -16,6 +17,11 @@ import {
   sanitizeErrorMessageForLog,
   mapErrorToCds as sharedMapErrorToCds
 } from './lib/shared/error-mapping.js';
+import {
+  executeDeferredTransactions,
+  getDeferredTransactions,
+  upsertDeferredTransactions
+} from './lib/s4/s4hana-facade.js';
 
 export {
   sanitizeErrorMessageForLog,
@@ -75,6 +81,38 @@ export default class AmazonTransactionsService extends cds.ApplicationService {
     this.on('listTransaction', (req) =>
       handleStandardListTransactions(req)
     );
+
+    this.on('ZAMAZON_DEFERRED_TRANSACTIONS', async (req) => {
+      try {
+        return await executeDeferredTransactions(req.data || {});
+      } catch (error) {
+        return mapErrorToCds(req, error);
+      }
+    });
+
+    this.on('getDeferredTransactions', async (req) => {
+      try {
+        return await getDeferredTransactions(req.data || {});
+      } catch (error) {
+        return mapErrorToCds(req, error);
+      }
+    });
+
+    this.on('upsertDeferredTransactions', async (req) => {
+      try {
+        return await upsertDeferredTransactions(req.data || {});
+      } catch (error) {
+        return mapErrorToCds(req, error);
+      }
+    });
+
+    this.on('syncDeferredTransactionsToS4', async (req) => {
+      try {
+        return await syncDeferredTransactionsToS4(req.data || {});
+      } catch (error) {
+        return mapErrorToCds(req, error);
+      }
+    });
 
     return super.init();
   }
