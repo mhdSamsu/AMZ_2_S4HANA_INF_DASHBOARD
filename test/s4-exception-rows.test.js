@@ -44,6 +44,127 @@ function refundTx(overrides = {}) {
 }
 
 describe('buildAmazonS4ExceptionRows', () => {
+  it('classifies released transactions available in ZAMAZON_DEFERRED_TRANSACTIONS as POSTED_IN_1809 with deferredDate', () => {
+    const rows = buildAmazonS4ExceptionRows(
+      [
+        {
+          transactionId: 'TX-REL-1809-REF',
+          transactionType: 'Refund',
+          transactionStatus: 'DEFERRED_RELEASED',
+          reconcileStatus: 'Revenue Posted',
+          deferredTransactionDate: '2026-09-29 17:19:11 PDT',
+          deferredTransactionId: 'TX-ORIG-DEF',
+          postedDate: '2026-10-22T10:45:00Z',
+          totalAmount: { currencyAmount: -17.73, currencyCode: 'USD' },
+          relatedIdentifiers: [
+            { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '113-3285904-8777860' },
+            { relatedIdentifierName: 'REFUND_ID', relatedIdentifierValue: 'amzn1:crow:Sm5DLFMJQzimip' }
+          ]
+        },
+        {
+          transactionId: 'TX-REL-1809-SHIP',
+          transactionType: 'Shipment',
+          transactionStatus: 'RELEASED',
+          reconcileStatus: 'Revenue Posted',
+          deferredTransactionDate: '2026-09-29 18:00:00 PDT',
+          deferredTransactionId: 'TX-DEF-SHIP',
+          postedDate: '2026-10-22T11:00:00Z',
+          totalAmount: { currencyAmount: 50.00, currencyCode: 'USD' },
+          relatedIdentifiers: [
+            { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '111-2234806-7489055' },
+            { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'SHIP-99' }
+          ]
+        }
+      ],
+      [],
+      []
+    );
+
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].category, 'POSTED_IN_1809');
+    assert.equal(rows[0].categoryLabel, 'Posted in 1809');
+    assert.equal(rows[0].deferredDate, '2026-09-29 17:19:11 PDT');
+    assert.equal(rows[0].s4DocumentDate, '');
+
+    assert.equal(rows[1].category, 'POSTED_IN_1809');
+    assert.equal(rows[1].categoryLabel, 'Posted in 1809');
+    assert.equal(rows[1].deferredDate, '2026-09-29 18:00:00 PDT');
+    assert.equal(rows[1].s4DocumentDate, '');
+  });
+
+  it('marks record as POSTED_IN_1809 even if found in S/4 sales order and also found in ZAMAZON_DEFERRED_TRANSACTIONS', () => {
+    const rows = buildAmazonS4ExceptionRows(
+      [
+        {
+          transactionId: 'TX-REL-SO-1809',
+          transactionType: 'Shipment',
+          transactionStatus: 'DEFERRED_RELEASED',
+          reconcileStatus: 'Revenue Posted',
+          deferredTransactionDate: '2026-09-29 18:30:00 PDT',
+          deferredTransactionId: 'DEF-TX-12345',
+          postedDate: '2026-10-22T11:15:00Z',
+          totalAmount: { currencyAmount: 99.50, currencyCode: 'USD' },
+          relatedIdentifiers: [
+            { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '114-1234567-8901234' },
+            { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'SHIP-SO-1809' }
+          ]
+        },
+        {
+          transactionId: 'TX-REL-CM-1809',
+          transactionType: 'Refund',
+          transactionStatus: 'DEFERRED_RELEASED',
+          reconcileStatus: 'Revenue Posted',
+          deferredTransactionDate: '2026-09-29 19:00:00 PDT',
+          deferredTransactionId: 'DEF-TX-67890',
+          postedDate: '2026-10-22T11:30:00Z',
+          totalAmount: { currencyAmount: -25.00, currencyCode: 'USD' },
+          relatedIdentifiers: [
+            { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '114-7654321-0987654' },
+            { relatedIdentifierName: 'REFUND_ID', relatedIdentifierValue: 'REF-CM-1809' }
+          ]
+        }
+      ],
+      [
+        {
+          salesOrder: '0010005555',
+          customerReference: '114-1234567-8901234-SHIP-SO-1809',
+          totalAmount: 99.50,
+          currency: 'USD',
+          documentDate: '2026-09-30'
+        }
+      ],
+      [
+        {
+          creditMemoRequest: '0060007777',
+          customerReference: 'REF-CM-1809',
+          totalAmount: -25.00,
+          currency: 'USD',
+          documentDate: '2026-09-30'
+        }
+      ]
+    );
+
+    assert.equal(rows.length, 2);
+
+    // Shipment row: marked as POSTED_IN_1809, has both deferredDate and s4 sales order fields
+    assert.equal(rows[0].category, 'POSTED_IN_1809');
+    assert.equal(rows[0].categoryLabel, 'Posted in 1809');
+    assert.equal(rows[0].deferredDate, '2026-09-29 18:30:00 PDT');
+    assert.equal(rows[0].deferredTransactionId, 'DEF-TX-12345');
+    assert.equal(rows[0].s4Document, '0010005555');
+    assert.equal(rows[0].s4Amount, 99.50);
+    assert.equal(rows[0].s4DocumentDate, '2026-09-30');
+
+    // Refund row: marked as POSTED_IN_1809, has both deferredDate and s4 credit memo fields
+    assert.equal(rows[1].category, 'POSTED_IN_1809');
+    assert.equal(rows[1].categoryLabel, 'Posted in 1809');
+    assert.equal(rows[1].deferredDate, '2026-09-29 19:00:00 PDT');
+    assert.equal(rows[1].deferredTransactionId, 'DEF-TX-67890');
+    assert.equal(rows[1].s4Document, '0060007777');
+    assert.equal(rows[1].s4Amount, -25.00);
+    assert.equal(rows[1].s4DocumentDate, '2026-09-30');
+  });
+
   it('classifies missing order, missing refund, and amount mismatch', () => {
     const rows = buildAmazonS4ExceptionRows(
       [

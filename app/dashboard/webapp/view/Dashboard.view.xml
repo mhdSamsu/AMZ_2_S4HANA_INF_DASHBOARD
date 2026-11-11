@@ -2000,6 +2000,7 @@
                               class="amzColFilterControl"
                               tooltip="Filter Category">
                               <core:Item key="ALL" text="All Categories" />
+                              <core:Item key="POSTED_IN_1809" text="Posted in 1809" />
                               <core:Item key="AMOUNT_MISMATCH" text="Amt Mismatch" />
                               <core:Item key="MISSING_ORDER" text="Missing Order" />
                               <core:Item key="MISSING_REFUND" text="Missing Refund" />
@@ -2241,7 +2242,7 @@
                         </header>
                       </Column>
 
-                      <!-- Column 11: SAP Document Date (7%) -->
+                      <!-- Column 11: SAP Document Date (6.5%) -->
                       <Column
                         id="colReportS4DocumentDate"
                         width="{tablePerso>/columnsMap/colReportS4DocumentDate/width}"
@@ -2265,6 +2266,32 @@
                               width="100%"
                               class="amzColFilterControl"
                               tooltip="Filter SAP Document Date" />
+                          </VBox>
+                        </header>
+                      </Column>
+
+                      <!-- Column 11b: Deferred Date (7%) -->
+                      <Column
+                        id="colReportDeferredDate"
+                        width="{tablePerso>/columnsMap/colReportDeferredDate/width}"
+                        visible="{tablePerso>/columnsMap/colReportDeferredDate/visible}"
+                        minScreenWidth="Desktop"
+                        demandPopin="true"
+                        popinDisplay="Inline">
+                        <header>
+                          <VBox class="amzColHeaderBox" width="100%">
+                            <HBox alignItems="Center" class="amzColHeaderTop">
+                              <Link text="Deferred Date" class="amzColHeaderLink" press=".onSortDeferredDate" tooltip="Sort Deferred Date" />
+                              <core:Icon src="{exceptions>/sortIcon_deferredDate}" press=".onSortDeferredDate" class="amzColSortIcon" tooltip="Sort Deferred Date" />
+                            </HBox>
+                            <Input
+                              id="colFilter_deferredDate"
+                              value="{exceptions>/colFilter_deferredDate}"
+                              placeholder="Date"
+                              liveChange=".onColFilterChange"
+                              width="100%"
+                              class="amzColFilterControl"
+                              tooltip="Filter Deferred Date" />
                           </VBox>
                         </header>
                       </Column>
@@ -2352,6 +2379,11 @@
                             wrapping="false"
                             class="amzExceptionMono amzDocIdCell"
                             tooltip="{exceptions>s4DocumentDate}" />
+                          <Text
+                            text="{= ${exceptions>deferredDate} || '—' }"
+                            wrapping="false"
+                            class="amzExceptionMono amzDocIdCell"
+                            tooltip="{exceptions>deferredDate}" />
                           <ObjectStatus
                             text="{exceptions>transactionStatus}"
                             state="{exceptions>statusState}"

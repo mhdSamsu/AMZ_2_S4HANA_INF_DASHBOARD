@@ -292,6 +292,8 @@ service AmazonTransactionsService @(
     currency          : String(3);
     transactionStatus : String;
     postedDate        : String;
+    deferredDate      : String;
+    deferredTransactionId : String;
     s4Document        : String;
     s4PaymentDocument : String;
     s4DocumentDate    : String;

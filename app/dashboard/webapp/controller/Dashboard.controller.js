@@ -58,7 +58,8 @@ sap.ui.define([
     { key: "colReportS4Amount", label: "SAP Amt", visible: true, defaultWidth: "5%", width: "5%", matchesSearch: true },
     { key: "colReportS4Document", label: "SAP SD Doc", visible: true, defaultWidth: "7%", width: "7%", matchesSearch: true },
     { key: "colReportS4PaymentDocument", label: "SAP Pay Doc", visible: true, defaultWidth: "7%", width: "7%", matchesSearch: true },
-    { key: "colReportS4DocumentDate", label: "SAP Doc Date", visible: true, defaultWidth: "7%", width: "7%", matchesSearch: true },
+    { key: "colReportS4DocumentDate", label: "SAP Doc Date", visible: true, defaultWidth: "6.5%", width: "6.5%", matchesSearch: true },
+    { key: "colReportDeferredDate", label: "Deferred Date", visible: true, defaultWidth: "7%", width: "7%", matchesSearch: true },
     { key: "colReportStatus", label: "Status", visible: true, defaultWidth: "5.5%", width: "5.5%", matchesSearch: true }
   ];
 
@@ -999,6 +1000,9 @@ sap.ui.define([
       if (model.getProperty("/colFilter_s4DocumentDate") === undefined) {
         model.setProperty("/colFilter_s4DocumentDate", "");
       }
+      if (model.getProperty("/colFilter_deferredDate") === undefined) {
+        model.setProperty("/colFilter_deferredDate", "");
+      }
       if (!model.getProperty("/colFilter_status")) {
         model.setProperty("/colFilter_status", "ALL");
       }
@@ -1302,7 +1306,7 @@ sap.ui.define([
         categoryState = "Warning";
       } else if (category === "MISSING_ORDER" || category === "MISSING_REFUND") {
         categoryState = "Error";
-      } else if (category === "MATCHED") {
+      } else if (category === "MATCHED" || category === "POSTED_IN_1809") {
         categoryState = "Success";
       }
 
@@ -1319,14 +1323,19 @@ sap.ui.define([
         statusState = "Warning";
       }
 
+      const deferredDatePst = this._formatPostedDatePst(row.deferredDate) || row.deferredDate || "";
       const dateSearchVariants = [
         ...this._buildDateVariants(postedDatePst),
         ...this._buildDateVariants(row.postedDate),
-        ...this._buildDateVariants(row.s4DocumentDate)
+        ...this._buildDateVariants(row.s4DocumentDate),
+        ...this._buildDateVariants(deferredDatePst),
+        ...this._buildDateVariants(row.deferredDate)
       ].join(" ");
 
       return {
         ...row,
+        deferredDate: deferredDatePst,
+        deferredTransactionId: row.deferredTransactionId || "",
         s4Amount,
         transactionType: type,
         transactionStatus: statusFormatted,
@@ -1466,6 +1475,9 @@ sap.ui.define([
             df.setValue("");
           }
           break;
+        case "deferredDate":
+          model.setProperty("/colFilter_deferredDate", "");
+          break;
         case "status":
           model.setProperty("/colFilter_status", "ALL");
           break;
@@ -1490,6 +1502,7 @@ sap.ui.define([
       const colS4Doc = (model.getProperty("/colFilter_s4Document") || "").trim().toLowerCase();
       const colS4PaymentDoc = (model.getProperty("/colFilter_s4PaymentDocument") || "").trim().toLowerCase();
       const colS4DocDate = (model.getProperty("/colFilter_s4DocumentDate") || "").trim().toLowerCase();
+      const colDeferredDate = (model.getProperty("/colFilter_deferredDate") || "").trim().toLowerCase();
       const colStatus = model.getProperty("/colFilter_status") || "ALL";
       const query = (model.getProperty("/searchQuery") || "").trim().toLowerCase();
       const items = model.getProperty("/items") || [];
@@ -1636,6 +1649,16 @@ sap.ui.define([
         });
       }
 
+      // 7c. Column Deferred Date filter
+      if (colDeferredDate) {
+        visible = visible.filter((row) => {
+          const defDateStr = String(row.deferredDate || "").toLowerCase();
+          if (defDateStr.includes(colDeferredDate)) return true;
+          const variants = this._buildDateVariants(row.deferredDate);
+          return variants.some((v) => v === colDeferredDate || v.includes(colDeferredDate));
+        });
+      }
+
       // 8. Column Status filter
       if (colStatus !== "ALL") {
         visible = visible.filter((row) => {
@@ -1725,6 +1748,7 @@ sap.ui.define([
       const hasS4DocFilter = !!colS4Doc;
       const hasS4PaymentDocFilter = !!colS4PaymentDoc;
       const hasS4DocDateFilter = !!colS4DocDate;
+      const hasDeferredDateFilter = !!colDeferredDate;
       const hasStatusFilter = colStatus !== "ALL";
       const hasQueryFilter = !!query;
 
@@ -1741,6 +1765,7 @@ sap.ui.define([
       if (hasS4DocFilter) colFilterCount++;
       if (hasS4PaymentDocFilter) colFilterCount++;
       if (hasS4DocDateFilter) colFilterCount++;
+      if (hasDeferredDateFilter) colFilterCount++;
       if (hasStatusFilter) colFilterCount++;
 
       const totalActiveFilterCount = colFilterCount + (hasCatFilter ? 1 : 0) + (hasQueryFilter ? 1 : 0);
@@ -1769,6 +1794,7 @@ sap.ui.define([
         const catLabels = {
           EXCEPTIONS_ONLY: "Exceptions Only",
           MATCHED: "Matched",
+          POSTED_IN_1809: "Posted in 1809",
           AMOUNT_MISMATCH: "Amt Mismatch",
           MISSING_ORDER: "Missing Order",
           MISSING_REFUND: "Missing Refund",
@@ -1812,6 +1838,9 @@ sap.ui.define([
       }
       if (hasS4DocDateFilter) {
         activeChips.push({ filterKey: "s4DocumentDate", label: `SAP Doc Date: ${colS4DocDate}` });
+      }
+      if (hasDeferredDateFilter) {
+        activeChips.push({ filterKey: "deferredDate", label: `Deferred Date: ${colDeferredDate}` });
       }
       if (hasStatusFilter) {
         let statusLabel = colStatus;
@@ -1934,6 +1963,7 @@ sap.ui.define([
         s4Document: "SAP SD Doc",
         s4PaymentDocument: "SAP Pay Doc",
         s4DocumentDate: "SAP Doc Date",
+        deferredDate: "Deferred Date",
         transactionStatus: "Status"
       };
       MessageToast.show(
@@ -1956,6 +1986,7 @@ sap.ui.define([
         "s4Document",
         "s4PaymentDocument",
         "s4DocumentDate",
+        "deferredDate",
         "transactionStatus"
       ];
       fields.forEach((f) => {
@@ -1983,6 +2014,7 @@ sap.ui.define([
     onSortS4Document() { this.onSort("s4Document"); },
     onSortS4PaymentDocument() { this.onSort("s4PaymentDocument"); },
     onSortS4DocumentDate() { this.onSort("s4DocumentDate"); },
+    onSortDeferredDate() { this.onSort("deferredDate"); },
     onSortStatus() { this.onSort("transactionStatus"); },
 
     onSortAmazonAmountDesc() {
@@ -2052,6 +2084,7 @@ sap.ui.define([
       model.setProperty("/colFilter_s4Document", "");
       model.setProperty("/colFilter_s4PaymentDocument", "");
       model.setProperty("/colFilter_s4DocumentDate", "");
+      model.setProperty("/colFilter_deferredDate", "");
       const dateFilter = this.byId("colFilter_s4DocumentDate");
       if (dateFilter && typeof dateFilter.setValue === "function") {
         dateFilter.setValue("");
@@ -2091,6 +2124,8 @@ sap.ui.define([
         "SAP SD Document": row.s4Document || "",
         "SAP Payment Document": row.s4PaymentDocument || "",
         "SAP Document Date": row.s4DocumentDate || "",
+        "Deferred Date": row.deferredDate || "",
+        "Deferred Tx ID": row.deferredTransactionId || "",
         "Status": row.transactionStatus || "",
         "Posted Date (PST)": this._formatPostedDatePst(row.postedDate),
         "Transaction ID": row.transactionId || ""
@@ -2173,6 +2208,7 @@ sap.ui.define([
         if (!columnsMap || columnsMap.colReportS4Document?.visible !== false) item["SAP SD Doc"] = row.s4Document || "";
         if (!columnsMap || columnsMap.colReportS4PaymentDocument?.visible !== false) item["SAP Pay Doc"] = row.s4PaymentDocument || "";
         if (!columnsMap || columnsMap.colReportS4DocumentDate?.visible !== false) item["SAP Doc Date"] = row.s4DocumentDate || "";
+        if (!columnsMap || columnsMap.colReportDeferredDate?.visible !== false) item["Deferred Date"] = row.deferredDate || "";
         if (!columnsMap || columnsMap.colReportStatus?.visible !== false) item["Status"] = row.transactionStatus || "";
         if (!columnsMap || columnsMap.colReportPostedDate?.visible !== false) item["Posted Date (PST)"] = this._formatPostedDatePst(row.postedDate);
         item["Transaction ID"] = row.transactionId || "";
@@ -2790,6 +2826,8 @@ sap.ui.define([
       return [
         { label: "Category", property: "categoryLabel", type: EdmType.String, width: 20 },
         { label: "Category code", property: "category", type: EdmType.String, width: 18 },
+        { label: "Deferred Date", property: "deferredDate", type: EdmType.String, width: 22 },
+        { label: "Deferred Tx ID", property: "deferredTransactionId", type: EdmType.String, width: 22 },
         { label: "Type", property: "transactionType", type: EdmType.String, width: 12 },
         { label: "Acct Type", property: "accountType", type: EdmType.String, width: 16 },
         { label: "Order ID", property: "orderId", type: EdmType.String, width: 22 },
@@ -3485,6 +3523,7 @@ sap.ui.define([
         colReportS4Document: "6%",
         colReportS4PaymentDocument: "6%",
         colReportS4DocumentDate: "6%",
+        colReportDeferredDate: "6%",
         colReportStatus: "5%"
       };
       const columns = this._tablePersoModel.getProperty("/columns") || [];
@@ -3512,6 +3551,7 @@ sap.ui.define([
         colReportS4Document: "9%",
         colReportS4PaymentDocument: "9%",
         colReportS4DocumentDate: "8%",
+        colReportDeferredDate: "8%",
         colReportStatus: "7%"
       };
       const columns = this._tablePersoModel.getProperty("/columns") || [];

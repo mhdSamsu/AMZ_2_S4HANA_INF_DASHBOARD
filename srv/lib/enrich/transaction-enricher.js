@@ -184,6 +184,7 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
     s4SalesOrderApi,
     s4CreditMemoApi,
     s4PaymentPostingApi,
+    s4DeferredTransactionsApi,
     timezone: configuredTimezone
   } = await getServices();
 
@@ -338,7 +339,14 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
   });
 
   stepStartMs = Date.now();
-  const workingTransactions = filterOutAlreadyReleasedDeferred(transactions);
+  let workingTransactions = filterOutAlreadyReleasedDeferred(transactions);
+  if (s4DeferredTransactionsApi) {
+    workingTransactions = await matchReleasedWithDeferredTransactions(
+      workingTransactions,
+      s4DeferredTransactionsApi,
+      timeZone
+    );
+  }
   const shipmentRefs = collectShipmentCustomerReferences(workingTransactions);
   const refundIds = collectRefundLookupKeys(workingTransactions);
   if (hasOrderFilter) {
@@ -387,7 +395,8 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
   const missingRefundCount = items.filter((r) => r.category === 'MISSING_REFUND').length;
   const blockedOrderCount = items.filter((r) => r.category === 'BLOCKED_ORDER').length;
   const blockedRefundCount = items.filter((r) => r.category === 'BLOCKED_REFUND').length;
-  const matchedCount = items.filter((r) => r.category === 'MATCHED').length;
+  const postedIn1809Count = items.filter((r) => r.category === 'POSTED_IN_1809').length;
+  const matchedCount = items.filter((r) => r.category === 'MATCHED' || r.category === 'POSTED_IN_1809').length;
   const totalCount = items.length;
   logStepCompleted('Match S/4 exceptions', stepStartMs, timeZone, {
     s4ShipmentRefs: shipmentRefs.length,

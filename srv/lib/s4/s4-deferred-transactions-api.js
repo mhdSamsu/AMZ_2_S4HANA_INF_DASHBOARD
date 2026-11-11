@@ -53,14 +53,25 @@ export function normalizeDeferredParameter(item) {
  * }}
  */
 export function normalizeDeferredRecord(item = {}, defaultMandt = '200') {
+  const isRefund = String(item.transactionType ?? item.TRANSACTIONTYPE ?? '').trim().toUpperCase() === 'REFUND';
+  const refundId = item.refundId ?? item.REFUNDID ?? item.refund_id ?? '';
+  const shipmentId = item.shipmentId ?? item.SHIPMENTID ?? '';
+
   return {
     mandt: String(item.mandt ?? item.MANDT ?? defaultMandt ?? '200').trim(),
     transactionId: String(item.transactionId ?? item.TRANSACTIONID ?? '').trim(),
+    deferredTransactionId: String(
+      item.deferredTransactionId ??
+      item.DEFERRED_TRANSACTION_ID ??
+      item.deferredTransactionID ??
+      item.DEFERRED_TRANSACTIONID ??
+      ''
+    ).trim(),
     transactionType: String(item.transactionType ?? item.TRANSACTIONTYPE ?? '').trim(),
     marketplaceId: String(item.marketplaceId ?? item.MARKETPLACEID ?? '').trim(),
     transactionStatus: String(item.transactionStatus ?? item.TRANSACTIONSTATUS ?? '').trim(),
     finEventGrpId: String(item.finEventGrpId ?? item.FINEVENTGRPID ?? '').trim(),
-    shipmentId: String(item.shipmentId ?? item.SHIPMENTID ?? '').trim(),
+    shipmentId: String(shipmentId || (isRefund ? refundId : '')).trim(),
     settlementId: String(item.settlementId ?? item.SETTLEMENTID ?? '').trim(),
     obfuscatedShipmentId: String(item.obfuscatedShipmentId ?? item.OBFUSCATEDSHIPMENTID ?? '').trim(),
     orderId: String(item.orderId ?? item.ORDERID ?? '').trim(),

@@ -530,7 +530,11 @@ export async function matchReleasedWithDeferredTransactions(
     if (!isReleasedTransaction(tx)) {
       continue;
     }
-    const defId = extractDeferredTransactionId(tx);
+    const defId =
+      extractDeferredTransactionId(tx) ||
+      (String(tx?.transactionStatus || '').toUpperCase().includes('DEFERRED_RELEASED')
+        ? String(tx?.transactionId || '').trim()
+        : null);
     if (defId) {
       deferredIds.add(defId);
     }
@@ -564,7 +568,11 @@ export async function matchReleasedWithDeferredTransactions(
     if (!isReleasedTransaction(tx)) {
       return tx;
     }
-    const defId = extractDeferredTransactionId(tx);
+    const defId =
+      extractDeferredTransactionId(tx) ||
+      (String(tx?.transactionStatus || '').toUpperCase().includes('DEFERRED_RELEASED')
+        ? String(tx?.transactionId || '').trim()
+        : null);
     if (!defId || !foundMap.has(defId)) {
       return tx;
     }
@@ -577,6 +585,7 @@ export async function matchReleasedWithDeferredTransactions(
       ...tx,
       reconcileStatus: 'Revenue Posted',
       deferredTransactionDate: deferredPst,
+      deferredTransactionId: defId,
       salesOrder: tx?.salesOrder ?? null,
       customerReference: tx?.customerReference ?? null,
       assignment: tx?.assignment ?? null

@@ -11,7 +11,10 @@ import {
   extractAmazonOrderId,
   extractRelatedIdentifier
 } from '../enrich/enrich-transactions.js';
-import { buildShipmentCustomerReference } from './s4-sales-order-match.js';
+import {
+  buildShipmentCustomerReference,
+  extractDeferredTransactionId
+} from './s4-sales-order-match.js';
 import { formatTimestamp } from '../enrich/timezone.js';
 import { toDocumentDate } from './s4-odata-dates.js';
 import {
@@ -28,6 +31,7 @@ export const AMOUNT_TOLERANCE = Number(
 
 export const EXCEPTION_CATEGORY = Object.freeze({
   MATCHED: 'MATCHED',
+  POSTED_IN_1809: 'POSTED_IN_1809',
   AMOUNT_MISMATCH: 'AMOUNT_MISMATCH',
   MISSING_ORDER: 'MISSING_ORDER',
   MISSING_REFUND: 'MISSING_REFUND',
@@ -37,6 +41,7 @@ export const EXCEPTION_CATEGORY = Object.freeze({
 
 export const EXCEPTION_CATEGORY_LABEL = Object.freeze({
   MATCHED: 'Matched',
+  POSTED_IN_1809: 'Posted in 1809',
   AMOUNT_MISMATCH: 'Amount mismatch',
   MISSING_ORDER: 'Missing order',
   MISSING_REFUND: 'Missing refund',
@@ -197,6 +202,37 @@ export function buildAmazonS4ExceptionRows(
         matchedSalesOrderNumbers.add(s4.salesOrder);
       }
       const documentId = extractRelatedIdentifier(tx, 'SHIPMENT_ID') || '';
+      const isPostedIn1809 =
+        (tx?.reconcileStatus === 'Revenue Posted' && Boolean(tx?.deferredTransactionDate)) ||
+        Boolean(tx?.deferredTransactionDate) ||
+        Boolean(tx?.deferredDate);
+      if (isPostedIn1809) {
+        rows.push(
+          exceptionRow({
+            category: EXCEPTION_CATEGORY.POSTED_IN_1809,
+            transactionType: type,
+            transactionId: String(tx?.transactionId || ''),
+            orderId,
+            documentId,
+            amazonAmount,
+            s4Amount: s4 ? (Number(s4.totalAmount) || 0) : 0,
+            currency: s4?.currency || currency,
+            transactionStatus: status,
+            postedDate,
+            deferredDate: tx.deferredTransactionDate || tx.deferredDate || '',
+            deferredTransactionId: tx.deferredTransactionId || extractDeferredTransactionId(tx) || '',
+            s4Document: s4?.salesOrder || '',
+            s4PaymentDocument,
+            s4DocumentDate: s4?.documentDate || '',
+            overallSDProcessStatus: s4?.overallSDProcessStatus || '',
+            deliveryBlockReason: s4?.deliveryBlockReason || '',
+            finEventGroup,
+            settlement,
+            accountType
+          })
+        );
+        continue;
+      }
       if (!s4) {
         rows.push(
           exceptionRow({
@@ -302,6 +338,37 @@ export function buildAmazonS4ExceptionRows(
     const s4 = (refundId ? cmByRef.get(normalizeRef(refundId)) : null) || (orderId ? cmByRef.get(normalizeRef(orderId)) : null);
     if (s4?.creditMemoRequest) {
       matchedCreditMemoNumbers.add(s4.creditMemoRequest);
+    }
+    const isPostedIn1809 =
+      (tx?.reconcileStatus === 'Revenue Posted' && Boolean(tx?.deferredTransactionDate)) ||
+      Boolean(tx?.deferredTransactionDate) ||
+      Boolean(tx?.deferredDate);
+    if (isPostedIn1809) {
+      rows.push(
+        exceptionRow({
+          category: EXCEPTION_CATEGORY.POSTED_IN_1809,
+          transactionType: type,
+          transactionId: String(tx?.transactionId || ''),
+          orderId,
+          documentId: refundId,
+          amazonAmount,
+          s4Amount: s4 ? (Number(s4.totalAmount) || 0) : 0,
+          currency: s4?.currency || currency,
+          transactionStatus: status,
+          postedDate,
+          deferredDate: tx.deferredTransactionDate || tx.deferredDate || '',
+          deferredTransactionId: tx.deferredTransactionId || extractDeferredTransactionId(tx) || '',
+          s4Document: s4?.creditMemoRequest || '',
+          s4PaymentDocument,
+          s4DocumentDate: s4?.documentDate || '',
+          overallSDProcessStatus: s4?.overallSDProcessStatus || '',
+          headerBillingBlockReason: s4?.headerBillingBlockReason || '',
+          finEventGroup,
+          settlement,
+          accountType
+        })
+      );
+      continue;
     }
     if (!s4) {
       rows.push(
@@ -858,6 +925,8 @@ function exceptionRow(row) {
     ...row,
     accountType: String(row.accountType || ''),
     categoryLabel: EXCEPTION_CATEGORY_LABEL[row.category] || row.category,
+    deferredDate: String(row.deferredDate || ''),
+    deferredTransactionId: String(row.deferredTransactionId || ''),
     amazonAmount: Number((Number(row.amazonAmount) || 0).toFixed(2)),
     s4Amount: Number((Number(row.s4Amount) || 0).toFixed(2)),
     s4Document: String(row.s4Document || ''),

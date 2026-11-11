@@ -347,6 +347,7 @@
                 <core:Item key="ALL" text="All transactions" />
                 <core:Item key="EXCEPTIONS_ONLY" text="Exceptions only" />
                 <core:Item key="MATCHED" text="Matched" />
+                <core:Item key="POSTED_IN_1809" text="Posted in 1809" />
                 <core:Item key="AMOUNT_MISMATCH" text="Amt mismatch" />
                 <core:Item key="MISSING_ORDER" text="Missing order" />
                 <core:Item key="MISSING_REFUND" text="Missing refund" />
@@ -414,6 +415,9 @@
               <Column width="7%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
                 <Text text="SAP Doc Date" wrapping="false" />
               </Column>
+              <Column width="7%" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
+                <Text text="Deferred Date" wrapping="false" />
+              </Column>
               <Column width="5.5%" hAlign="End" demandPopin="false">
                 <Text text="Status" wrapping="false" />
               </Column>
@@ -453,6 +457,7 @@
                   <Text text="{exceptions>s4Document}" wrapping="false" class="amzExceptionMono" />
                   <Text text="{= ${exceptions>s4PaymentDocument} || '—' }" wrapping="false" class="amzExceptionMono" />
                   <Text text="{= ${exceptions>s4DocumentDate} || '—' }" wrapping="false" class="amzExceptionMono" />
+                  <Text text="{= ${exceptions>deferredDate} || '—' }" wrapping="false" class="amzExceptionMono" />
                   <ObjectStatus
                     text="{exceptions>transactionStatus}"
                     state="{exceptions>statusState}"
