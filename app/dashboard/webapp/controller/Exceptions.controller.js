@@ -173,6 +173,8 @@ sap.ui.define([
         { label: "SAP SD document", property: "s4Document", type: EdmType.String, width: 16 },
         { label: "SAP Payment document", property: "s4PaymentDocument", type: EdmType.String, width: 18 },
         { label: "SAP Document Date", property: "s4DocumentDate", type: EdmType.String, width: 18 },
+        { label: "Deferred Date", property: "deferredDate", type: EdmType.String, width: 22 },
+        { label: "Deferred Tx ID", property: "deferredTransactionId", type: EdmType.String, width: 22 },
         { label: "Status", property: "transactionStatus", type: EdmType.String, width: 12 },
         { label: "Posted date (PST)", property: "postedDate", type: EdmType.String, width: 24 },
         { label: "Transaction ID", property: "transactionId", type: EdmType.String, width: 22 }
@@ -308,7 +310,7 @@ sap.ui.define([
         categoryState = "Warning";
       } else if (cat === "MISSING_ORDER" || cat === "MISSING_REFUND") {
         categoryState = "Error";
-      } else if (cat === "MATCHED") {
+      } else if (cat === "MATCHED" || cat === "POSTED_IN_1809") {
         categoryState = "Success";
       }
 
@@ -333,6 +335,8 @@ sap.ui.define([
         s4Document: row.s4Document || "",
         s4PaymentDocument: row.s4PaymentDocument || "",
         s4DocumentDate: row.s4DocumentDate || "",
+        deferredDate: this._formatPostedDatePst(row.deferredDate) || row.deferredDate || "",
+        deferredTransactionId: row.deferredTransactionId || "",
         transactionType: type,
         transactionStatus: statusFormatted,
         transactionStatusKey: statusNorm,
@@ -568,6 +572,7 @@ sap.ui.define([
 
       const catLabels = {
         MATCHED: "Matched",
+        POSTED_IN_1809: "Posted in 1809",
         AMOUNT_MISMATCH: "Amt Mismatch",
         MISSING_ORDER: "Missing Order",
         MISSING_REFUND: "Missing Refund",

@@ -129,6 +129,21 @@ export function matchesDeferredStatusFilter(tx, requestedStatus) {
  * @param {{ mandt?: string, defaultMarketplaceId?: string }} [options]
  * @returns {object}
  */
+/**
+ * Extract DEFERRED_TRANSACTION_ID from relatedIdentifiers or direct properties.
+ * @param {object} tx
+ * @returns {string|null}
+ */
+export function extractDeferredTransactionId(tx) {
+  return (
+    extractRelatedIdentifier(tx, 'DEFERRED_TRANSACTION_ID') ||
+    extractRelatedIdentifier(tx, 'DEFERRED_TRANSACTIONID') ||
+    (tx?.deferredTransactionId ? String(tx.deferredTransactionId).trim() : null) ||
+    (tx?.DEFERRED_TRANSACTION_ID ? String(tx.DEFERRED_TRANSACTION_ID).trim() : null) ||
+    null
+  );
+}
+
 export function mapAmazonTransactionToDeferredRecord(tx, options = {}) {
   const defaultMandt = options.mandt || '200';
   const defaultMarketplace = options.defaultMarketplaceId || DEFAULT_MARKETPLACE_ID;
@@ -154,11 +169,23 @@ export function mapAmazonTransactionToDeferredRecord(tx, options = {}) {
     ''
   ).trim();
 
+  const isRefund = String(transactionType).trim().toUpperCase() === 'REFUND';
+
   const shipmentId = String(
-    extractRelatedIdentifier(tx, 'SHIPMENT_ID') ||
-    tx?.shipmentId ||
-    tx?.SHIPMENTID ||
-    ''
+    (isRefund
+      ? (extractRelatedIdentifier(tx, 'REFUND_ID') ||
+         tx?.refundId ||
+         tx?.REFUNDID ||
+         tx?.refund_id ||
+         extractRelatedIdentifier(tx, 'SHIPMENT_ID') ||
+         tx?.shipmentId ||
+         tx?.SHIPMENTID)
+      : (extractRelatedIdentifier(tx, 'SHIPMENT_ID') ||
+         tx?.shipmentId ||
+         tx?.SHIPMENTID ||
+         extractRelatedIdentifier(tx, 'REFUND_ID') ||
+         tx?.refundId ||
+         tx?.REFUNDID)) || ''
   ).trim();
 
   const settlementId = String(
@@ -193,9 +220,17 @@ export function mapAmazonTransactionToDeferredRecord(tx, options = {}) {
     totalAmount = String(tx.TOTALAMOUNT).trim();
   }
 
+  const deferredTransactionId = String(
+    extractDeferredTransactionId(tx) ||
+    tx?.deferredTransactionId ||
+    tx?.DEFERRED_TRANSACTION_ID ||
+    ''
+  ).trim();
+
   return {
     mandt: defaultMandt,
     transactionId,
+    deferredTransactionId,
     transactionType,
     marketplaceId,
     transactionStatus,

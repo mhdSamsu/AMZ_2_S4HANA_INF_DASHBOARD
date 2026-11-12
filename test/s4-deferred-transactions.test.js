@@ -126,6 +126,26 @@ describe('normalizeDeferredParameter & normalizeDeferredRecord', () => {
     assert.equal(norm.postedDate, '2026-10-13T22:08:07Z');
     assert.equal(norm.totalAmount, '13');
   });
+
+  it('maps refundId to shipmentId when transactionType is Refund in normalizeDeferredRecord', () => {
+    const raw = {
+      MANDT: '100',
+      TRANSACTIONID: 'tx-refund-1',
+      TRANSACTIONTYPE: 'Refund',
+      MARKETPLACEID: 'ATVPDKIKX0DER',
+      TRANSACTIONSTATUS: 'DEFERRED_RELEASED',
+      FINEVENTGRPID: 'grp-001',
+      REFUNDID: 'amzn1.refund.123',
+      ORDERID: '111-2234806-7489055',
+      POSTEDDATE: '2026-09-30T00:19:11Z',
+      TOTALAMOUNT: -17.73
+    };
+    const norm = normalizeDeferredRecord(raw);
+    assert.equal(norm.mandt, '100');
+    assert.equal(norm.transactionType, 'Refund');
+    assert.equal(norm.shipmentId, 'amzn1.refund.123');
+    assert.equal(norm.totalAmount, '-17.73');
+  });
 });
 
 describe('buildDeferredGetSoapEnvelope', () => {

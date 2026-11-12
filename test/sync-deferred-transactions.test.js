@@ -136,6 +136,44 @@ describe('sync-deferred-transactions logic', () => {
       assert.equal(record.TRANSACTIONID, undefined);
     });
 
+    it('maps REFUND_ID to shipmentId when transactionType is Refund', () => {
+      const amazonRefundTx = {
+        transactionId: 'YU-xS227cSKmdRkZBuUWPoapDgpcKC05gOchXyxnmYU',
+        transactionType: 'Refund',
+        marketplaceDetails: {
+          marketplaceId: 'ATVPDKIKX0DER',
+          marketplaceName: 'Amazon.com'
+        },
+        transactionStatus: 'DEFERRED_RELEASED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'FINANCIAL_EVENT_GROUP_ID', relatedIdentifierValue: '55hi5BGGcVQiyiUsYsO2h7r3g3WZ51iGAlqfmMMcr6M' },
+          { relatedIdentifierName: 'REFUND_ID', relatedIdentifierValue: 'amzn1.refund.YU-xS227cSKmd' },
+          { relatedIdentifierName: 'SETTLEMENT_ID', relatedIdentifierValue: '27609389761' },
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '113-3285904-8777860' }
+        ],
+        postedDate: '2026-09-30T00:19:11Z',
+        totalAmount: {
+          currencyAmount: -17.73,
+          currencyCode: 'USD'
+        }
+      };
+
+      const record = mapAmazonTransactionToDeferredRecord(amazonRefundTx, { mandt: '100' });
+
+      assert.equal(record.mandt, '100');
+      assert.equal(record.transactionId, 'YU-xS227cSKmdRkZBuUWPoapDgpcKC05gOchXyxnmYU');
+      assert.equal(record.transactionType, 'Refund');
+      assert.equal(record.marketplaceId, 'ATVPDKIKX0DER');
+      assert.equal(record.transactionStatus, 'DEFERRED_RELEASED');
+      assert.equal(record.finEventGrpId, '55hi5BGGcVQiyiUsYsO2h7r3g3WZ51iGAlqfmMMcr6M');
+      assert.equal(record.shipmentId, 'amzn1.refund.YU-xS227cSKmd');
+      assert.equal(record.settlementId, '27609389761');
+      assert.equal(record.obfuscatedShipmentId, '');
+      assert.equal(record.orderId, '113-3285904-8777860');
+      assert.equal(record.postedDate, '2026-09-30T00:19:11Z');
+      assert.equal(record.totalAmount, '-17.73');
+    });
+
     it('handles numeric and string totalAmount directly', () => {
       const recordNum = mapAmazonTransactionToDeferredRecord({
         transactionId: 'TX1',

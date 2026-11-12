@@ -337,18 +337,20 @@ export function indexS4DocumentsByReference(salesOrders = [], creditMemos = []) 
 }
 
 /**
- * Check if a Released Shipment or Refund transaction is created in S/4HANA.
+ * Check if a Shipment or Refund transaction is created in S/4HANA.
+ * Supports both RELEASED and DEFERRED / non-released transactions.
  * @param {object} transaction
  * @param {Array<object>|Map<string, object>} [salesOrders]
  * @param {Array<object>|Map<string, object>} [creditMemos]
  * @returns {{ isCreated: boolean, salesOrder: string|null, customerReference: string|null, assignment: string|null }}
  */
-export function matchReleasedTransactionWithS4(
+export function matchTransactionWithS4(
   transaction,
   salesOrders = [],
   creditMemos = []
 ) {
-  if (!isReleasedShipment(transaction) && !isReleasedRefund(transaction)) {
+  const type = String(transaction?.transactionType || '').toUpperCase();
+  if (type !== 'SHIPMENT' && type !== 'REFUND') {
     return {
       isCreated: false,
       salesOrder: null,
@@ -364,7 +366,7 @@ export function matchReleasedTransactionWithS4(
 
   const orderId = extractAmazonOrderId(transaction) || '';
 
-  if (isReleasedShipment(transaction)) {
+  if (type === 'SHIPMENT') {
     const ref = buildShipmentCustomerReference(transaction);
     const match =
       (ref ? soByRef.get(normalizeRef(ref)) : null) ||
@@ -386,7 +388,7 @@ export function matchReleasedTransactionWithS4(
     }
   }
 
-  if (isReleasedRefund(transaction)) {
+  if (type === 'REFUND') {
     const refundId = extractRelatedIdentifier(transaction, 'REFUND_ID');
     const match =
       (refundId ? cmByRef.get(normalizeRef(refundId)) : null) ||
@@ -417,6 +419,8 @@ export function matchReleasedTransactionWithS4(
   };
 }
 
+export const matchReleasedTransactionWithS4 = matchTransactionWithS4;
+
 /**
  * Assign ReconcileStatus and S/4 fields to all transactions:
  * - If available in S/4: ReconcileStatus = "Revenue Posted", Salesorder number, customerReference, Assignment
@@ -441,7 +445,7 @@ export function applyS4ReconciliationStatus(
     if (tx?.reconcileStatus === 'Revenue Posted') {
       return tx;
     }
-    const match = matchReleasedTransactionWithS4(tx, soByRef, cmByRef);
+    const match = matchTransactionWithS4(tx, soByRef, cmByRef);
     if (match.isCreated) {
       return {
         ...tx,
@@ -530,7 +534,11 @@ export async function matchReleasedWithDeferredTransactions(
     if (!isReleasedTransaction(tx)) {
       continue;
     }
-    const defId = extractDeferredTransactionId(tx);
+    const defId =
+      extractDeferredTransactionId(tx) ||
+      (String(tx?.transactionStatus || '').toUpperCase().includes('DEFERRED_RELEASED')
+        ? String(tx?.transactionId || '').trim()
+        : null);
     if (defId) {
       deferredIds.add(defId);
     }
@@ -564,7 +572,11 @@ export async function matchReleasedWithDeferredTransactions(
     if (!isReleasedTransaction(tx)) {
       return tx;
     }
-    const defId = extractDeferredTransactionId(tx);
+    const defId =
+      extractDeferredTransactionId(tx) ||
+      (String(tx?.transactionStatus || '').toUpperCase().includes('DEFERRED_RELEASED')
+        ? String(tx?.transactionId || '').trim()
+        : null);
     if (!defId || !foundMap.has(defId)) {
       return tx;
     }
@@ -577,6 +589,7 @@ export async function matchReleasedWithDeferredTransactions(
       ...tx,
       reconcileStatus: 'Revenue Posted',
       deferredTransactionDate: deferredPst,
+      deferredTransactionId: defId,
       salesOrder: tx?.salesOrder ?? null,
       customerReference: tx?.customerReference ?? null,
       assignment: tx?.assignment ?? null
