@@ -856,8 +856,17 @@ describe('matchReleasedTransactionWithS4 and applyS4ReconciliationStatus', () =>
     assert.equal(match.assignment, null);
   });
 
-  it('returns isCreated: false for DEFERRED or non-released transactions', () => {
+  it('matches DEFERRED Shipment to S/4 sales order when present in S/4', () => {
     const tx = shipmentTx({ transactionStatus: 'DEFERRED' });
+    const match = matchReleasedTransactionWithS4(tx, salesOrders, creditMemos);
+    assert.equal(match.isCreated, true);
+    assert.equal(match.salesOrder, '5000001');
+    assert.equal(match.customerReference, '111-2222222-3333333-X1Y2Z3');
+    assert.equal(match.assignment, '11122222223333333');
+  });
+
+  it('returns isCreated: false for non-shipment / non-refund transactions', () => {
+    const tx = { transactionType: 'ServiceFee', transactionStatus: 'DEFERRED' };
     const match = matchReleasedTransactionWithS4(tx, salesOrders, creditMemos);
     assert.equal(match.isCreated, false);
   });
@@ -873,7 +882,14 @@ describe('matchReleasedTransactionWithS4 and applyS4ReconciliationStatus', () =>
           { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'OPEN1' }
         ]
       }),
-      shipmentTx({ transactionStatus: 'DEFERRED' })
+      shipmentTx({ transactionStatus: 'DEFERRED' }),
+      shipmentTx({
+        transactionStatus: 'DEFERRED',
+        relatedIdentifiers: [
+          { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: '999-0000000-0000000' },
+          { relatedIdentifierName: 'SHIPMENT_ID', relatedIdentifierValue: 'DEFOPEN' }
+        ]
+      })
     ];
 
     const result = applyS4ReconciliationStatus(txs, salesOrders, creditMemos);
@@ -900,9 +916,17 @@ describe('matchReleasedTransactionWithS4 and applyS4ReconciliationStatus', () =>
     assert.equal(result[2].customerReference, null);
     assert.equal(result[2].assignment, null);
 
-    // 4. Deferred Shipment
-    assert.equal(result[3].reconcileStatus, 'Open');
-    assert.equal(result[3].salesOrder, null);
+    // 4. Matched Deferred Shipment
+    assert.equal(result[3].reconcileStatus, 'Revenue Posted');
+    assert.equal(result[3].salesOrder, '5000001');
+    assert.equal(result[3].customerReference, '111-2222222-3333333-X1Y2Z3');
+    assert.equal(result[3].assignment, '11122222223333333');
+
+    // 5. Unmatched Deferred Shipment
+    assert.equal(result[4].reconcileStatus, 'Open');
+    assert.equal(result[4].salesOrder, null);
+    assert.equal(result[4].customerReference, null);
+    assert.equal(result[4].assignment, null);
   });
 });
 

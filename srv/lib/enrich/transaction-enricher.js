@@ -549,16 +549,20 @@ async function runEnrichment(rawParams, options, { deltaOnly } = {}) {
     });
   }
 
-  // 2. Check Released transactions (Shipment and Refund) in S/4HANA
+  // 2. Check unposted transactions (Shipment and Refund) in S/4HANA
   stepStartMs = Date.now();
-  const releasedShipments = working.filter(
-    (tx) => tx.reconcileStatus !== 'Revenue Posted' && isReleasedShipment(tx)
+  const unpostedShipments = working.filter(
+    (tx) =>
+      tx.reconcileStatus !== 'Revenue Posted' &&
+      String(tx?.transactionType || '').toUpperCase() === 'SHIPMENT'
   );
-  const releasedRefunds = working.filter(
-    (tx) => tx.reconcileStatus !== 'Revenue Posted' && isReleasedRefund(tx)
+  const unpostedRefunds = working.filter(
+    (tx) =>
+      tx.reconcileStatus !== 'Revenue Posted' &&
+      String(tx?.transactionType || '').toUpperCase() === 'REFUND'
   );
-  const shipmentRefs = collectShipmentCustomerReferences(releasedShipments);
-  const refundIds = collectRefundLookupKeys(releasedRefunds);
+  const shipmentRefs = collectShipmentCustomerReferences(unpostedShipments);
+  const refundIds = collectRefundLookupKeys(unpostedRefunds);
 
   let salesOrders = [];
   let creditMemos = [];
