@@ -17,6 +17,7 @@ import { S4DeferredTransactionsApi } from './lib/s4/s4-deferred-transactions-api
 import { syncDeferredTransactionsToS4 } from './lib/enrich/sync-deferred-transactions.js';
 import { jsonToXml } from './lib/http/json-to-xml.js';
 import { sanitizeErrorMessage } from './lib/shared/error-mapping.js';
+import { generateReportExcel } from './lib/reports/excel-report-generator.js';
 
 loadLocalEnvFile();
 
@@ -163,6 +164,51 @@ cds.on('bootstrap', (app) => {
             code: error.code || 'S4_API_ERROR',
             message: error.message || 'S/4HANA deferred-transactions request failed',
             detail: error.detail || undefined
+          }
+        });
+      }
+    }
+  );
+
+  // REST Endpoint to download Excel reports directly as raw binary (.xlsx) or JSON/XML Base64
+  app.all(
+    ['/api/reports/download-excel', '/api/reports/excel'],
+    express.json({ limit: '10mb' }),
+    async (req, res) => {
+      try {
+        const params = Object.assign({}, req.query, req.body);
+        const report = await generateReportExcel(params);
+        const buf = Buffer.from(report.base64, 'base64');
+
+        const accept = String(req.headers?.accept || '').toLowerCase();
+        const format = String(params.$format || params.format || '').toLowerCase();
+        const wantsJson = format === 'json' || (accept.includes('application/json') && !accept.includes('*/*'));
+        const wantsXmlPayload = format === 'xml' || (!wantsJson && (accept.includes('application/xml') || accept.includes('text/xml')));
+
+        if (wantsJson) {
+          return res.status(200).json(report);
+        }
+        if (wantsXmlPayload) {
+          const xml = jsonToXml(report, 'DownloadReportExcelResponse');
+          res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+          return res.status(200).send(xml);
+        }
+
+        // Default: stream RAW BINARY .xlsx file directly
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="${report.fileName}"`);
+        res.setHeader('Content-Length', buf.length);
+        return res.status(200).send(buf);
+      } catch (error) {
+        cds.log('server').error('download-excel endpoint failed', {
+          code: error.code,
+          message: error.message
+        });
+        const statusCode = error.statusCode || error.status || 500;
+        return res.status(statusCode).json({
+          error: {
+            code: error.code || 'REPORT_ERROR',
+            message: error.message || 'Excel report generation failed'
           }
         });
       }

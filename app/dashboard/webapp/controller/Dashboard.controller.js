@@ -2279,27 +2279,65 @@ sap.ui.define([
       if (window.XLSX) {
         return window.XLSX;
       }
+      if (typeof window.sap !== "undefined" && window.sap.ui && typeof window.sap.ui.require === "function") {
+        const mod = window.sap.ui.require("xlsx");
+        if (mod) {
+          window.XLSX = mod;
+          return mod;
+        }
+      }
       return new Promise((resolve, reject) => {
+        const hadDefine = typeof window.define === "function";
+        const origAmd = hadDefine ? window.define.amd : undefined;
+        if (hadDefine) {
+          try { window.define.amd = false; } catch (e) {}
+        }
+        const restoreDefine = () => {
+          if (hadDefine && origAmd !== undefined) {
+            try { window.define.amd = origAmd; } catch (e) {}
+          }
+        };
+
         const script = document.createElement("script");
-        script.src = "thirdparty/xlsx.full.min.js";
+        let scriptPath = "thirdparty/xlsx.full.min.js";
+        if (typeof window.sap !== "undefined" && window.sap.ui && typeof window.sap.ui.require?.toUrl === "function") {
+          try {
+            scriptPath = window.sap.ui.require.toUrl("amz/dashboard/thirdparty/xlsx.full.min.js");
+          } catch (e) {}
+        }
+        script.src = scriptPath;
         script.onload = () => {
+          restoreDefine();
           if (window.XLSX) {
             resolve(window.XLSX);
+          } else if (typeof window.sap !== "undefined" && window.sap.ui && typeof window.sap.ui.require === "function") {
+            const mod = window.sap.ui.require("xlsx");
+            if (mod) {
+              window.XLSX = mod;
+              resolve(mod);
+            } else {
+              reject(new Error("XLSX loaded but not found"));
+            }
           } else {
             reject(new Error("XLSX loaded but not found on window"));
           }
         };
         script.onerror = () => {
+          restoreDefine();
           const cdnScript = document.createElement("script");
           cdnScript.src = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
           cdnScript.onload = () => {
+            restoreDefine();
             if (window.XLSX) {
               resolve(window.XLSX);
             } else {
               reject(new Error("XLSX CDN loaded but not found on window"));
             }
           };
-          cdnScript.onerror = () => reject(new Error("Could not load Excel export library (XLSX)."));
+          cdnScript.onerror = () => {
+            restoreDefine();
+            reject(new Error("Could not load Excel export library (XLSX)."));
+          };
           document.head.appendChild(cdnScript);
         };
         document.head.appendChild(script);
@@ -2323,6 +2361,17 @@ sap.ui.define([
         });
       });
       ws["!cols"] = keys.map((key) => ({ wch: Math.max(colWidths[key] + 3, 12) }));
+    },
+
+    _downloadExcelViaBackend(queryString, fileName) {
+      const url = `/api/reports/download-excel?${queryString}`;
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      MessageToast.show("Exporting Excel report...");
     },
 
     _fallbackSpreadsheetExport(kpiRows, exItems, fileName) {
@@ -2372,12 +2421,13 @@ sap.ui.define([
               context: { sheetName: "Dashboard Report" }
             },
             dataSource: combined,
-            fileName,
+            fileName: String(fileName || "report").replace(/\.xlsx$/i, ""),
             worker: false
           });
           spreadsheet
             .build()
             .then(() => MessageToast.show(`Exported report.`))
+            .catch(() => this._downloadExcelViaBackend(`reportType=ALL`, fileName))
             .finally(() => spreadsheet.destroy());
         }
       );
@@ -2405,12 +2455,13 @@ sap.ui.define([
               currency: r.currency || r.Currency || "USD",
               criteria: r.criteria || r["Selection Criteria / Rule"] || ""
             })),
-            fileName,
+            fileName: String(fileName || "kpis").replace(/\.xlsx$/i, ""),
             worker: false
           });
           spreadsheet
             .build()
             .then(() => MessageToast.show(`Exported KBIs.`))
+            .catch(() => this._downloadExcelViaBackend(`reportType=SUMMARY`, fileName))
             .finally(() => spreadsheet.destroy());
         }
       );
@@ -2434,12 +2485,13 @@ sap.ui.define([
               postedDate: this._formatPostedDatePst(r.postedDate),
               postedDatePst: this._formatPostedDatePst(r.postedDate)
             })),
-            fileName,
+            fileName: String(fileName || "exceptions").replace(/\.xlsx$/i, ""),
             worker: false
           });
           spreadsheet
             .build()
             .then(() => MessageToast.show(`Exported Exceptions.`))
+            .catch(() => this._downloadExcelViaBackend(`reportType=EXCEPTIONS`, fileName))
             .finally(() => spreadsheet.destroy());
         }
       );

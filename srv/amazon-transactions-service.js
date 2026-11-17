@@ -22,6 +22,7 @@ import {
   getDeferredTransactions,
   upsertDeferredTransactions
 } from './lib/s4/s4hana-facade.js';
+import { generateReportExcel } from './lib/reports/excel-report-generator.js';
 
 export {
   sanitizeErrorMessageForLog,
@@ -109,6 +110,14 @@ export default class AmazonTransactionsService extends cds.ApplicationService {
     this.on('syncDeferredTransactionsToS4', async (req) => {
       try {
         return await syncDeferredTransactionsToS4(req.data || {});
+      } catch (error) {
+        return mapErrorToCds(req, error);
+      }
+    });
+
+    this.on('downloadReportExcel', async (req) => {
+      try {
+        return await generateReportExcel(req.data || {});
       } catch (error) {
         return mapErrorToCds(req, error);
       }

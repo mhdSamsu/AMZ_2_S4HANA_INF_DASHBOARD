@@ -119,6 +119,13 @@ describe('pickRootTag', () => {
     );
   });
 
+  it('returns DownloadReportExcelResponse for downloadReportExcel path', () => {
+    assert.equal(
+      pickRootTag({ path: '/odata/v4/amazon-transactions/downloadReportExcel' }),
+      'DownloadReportExcelResponse'
+    );
+  });
+
   it('returns ListTransactionsResponse for standard listTransactions and listTransaction paths', () => {
     assert.equal(
       pickRootTag({ path: '/odata/v4/amazon-transactions/listTransactions' }),
