@@ -27,10 +27,15 @@ const MIN_END_AGE_MS = 2 * 60 * 1000;
 
 export const ADDRESS_SOURCES = Object.freeze({
   ORDERS: 'orders',
+  ORDERS_ONLY: 'ordersOnly',
   REPORT: 'report'
 });
 
-const ADDRESS_SOURCE_VALUES = new Set(Object.values(ADDRESS_SOURCES));
+const ADDRESS_SOURCE_VALUES = new Set([
+  ...Object.values(ADDRESS_SOURCES),
+  'ordersonly',
+  'orders-only'
+]);
 
 export class AddressResolver {
   #ordersApi;
@@ -93,9 +98,11 @@ export class AddressResolver {
       return this.#resolveViaReport(uniqueIds, options, metrics);
     }
 
-    // Default: getOrder first, then one batched report for misses.
+    // Default: getOrder first, then one batched report for misses (unless ordersOnly).
     const { addresses } = await this.#resolveViaOrders(uniqueIds, metrics);
-    await this.#fillMissesFromReport(addresses, uniqueIds, options, metrics);
+    if (source !== ADDRESS_SOURCES.ORDERS_ONLY) {
+      await this.#fillMissesFromReport(addresses, uniqueIds, options, metrics);
+    }
     return { addresses, metrics };
   }
 
@@ -105,8 +112,14 @@ export class AddressResolver {
    * every order already resolved — callers keep existing Map entries.
    */
   async #fillMissesFromReport(addresses, uniqueIds, options, metrics) {
-    // Soft skip: without marketplaceId or postedAfter we cannot createReport.
-    if (!this.#reportApi || !options.postedAfter || !options.marketplaceId) {
+    // Soft skip: without reportApi, marketplaceId or postedAfter we cannot createReport.
+    if (
+      !this.#reportApi ||
+      !options.postedAfter ||
+      !options.marketplaceId ||
+      options.enableReportFallback === false ||
+      options.skipReport === true
+    ) {
       return;
     }
 
@@ -285,6 +298,9 @@ export function normalizeAddressSource(source) {
     return ADDRESS_SOURCES.ORDERS;
   }
   const value = String(source).trim().toLowerCase();
+  if (value === 'ordersonly' || value === 'orders-only') {
+    return ADDRESS_SOURCES.ORDERS_ONLY;
+  }
   return ADDRESS_SOURCE_VALUES.has(value)
     ? value
     : ADDRESS_SOURCES.ORDERS;

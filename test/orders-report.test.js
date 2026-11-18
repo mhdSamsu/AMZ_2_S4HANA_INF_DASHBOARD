@@ -479,4 +479,62 @@ describe('AddressResolver', () => {
     assert.equal(metrics.reportError, 'REPORT_TIMEOUT');
     assert.equal(addresses.get(ORDER_IDS[0]).status, 'ERROR');
   });
+
+  it('completely skips report when source is ordersOnly', async () => {
+    const ordersApi = ordersApiStub({
+      [ORDER_IDS[0]]: { status: 'RESOLVED', address: { city: 'Seattle' }, message: null },
+      [ORDER_IDS[1]]: { status: 'UNAVAILABLE', address: null, message: 'Not found' }
+    });
+    const reportApi = reportApiStub({
+      [ORDER_IDS[1]]: { city: 'Toronto' }
+    });
+    const resolver = new AddressResolver({ ordersApi, reportApi });
+
+    const { addresses, metrics } = await resolver.resolve(ORDER_IDS, {
+      marketplaceId: 'ATVPDKIKX0DER',
+      postedAfter: '2026-07-29T23:00:00.000Z',
+      source: 'ordersOnly'
+    });
+
+    assert.equal(reportApi.calls, 0);
+    assert.equal(metrics.reportUsed, false);
+    assert.equal(metrics.reportFallback, false);
+    assert.equal(addresses.get(ORDER_IDS[1]).status, 'UNAVAILABLE');
+  });
+
+  it('completely skips report when enableReportFallback is false', async () => {
+    const ordersApi = ordersApiStub({
+      [ORDER_IDS[0]]: { status: 'RESOLVED', address: { city: 'Seattle' }, message: null },
+      [ORDER_IDS[1]]: { status: 'UNAVAILABLE', address: null, message: 'Not found' }
+    });
+    const reportApi = reportApiStub({
+      [ORDER_IDS[1]]: { city: 'Toronto' }
+    });
+    const resolver = new AddressResolver({ ordersApi, reportApi });
+
+    const { addresses, metrics } = await resolver.resolve(ORDER_IDS, {
+      marketplaceId: 'ATVPDKIKX0DER',
+      postedAfter: '2026-07-29T23:00:00.000Z',
+      enableReportFallback: false
+    });
+
+    assert.equal(reportApi.calls, 0);
+    assert.equal(metrics.reportUsed, false);
+  });
+
+  it('completely skips report when reportApi is null (globally disabled)', async () => {
+    const ordersApi = ordersApiStub({
+      [ORDER_IDS[0]]: { status: 'RESOLVED', address: { city: 'Seattle' }, message: null },
+      [ORDER_IDS[1]]: { status: 'UNAVAILABLE', address: null, message: 'Not found' }
+    });
+    const resolver = new AddressResolver({ ordersApi, reportApi: null });
+
+    const { addresses, metrics } = await resolver.resolve(ORDER_IDS, {
+      marketplaceId: 'ATVPDKIKX0DER',
+      postedAfter: '2026-07-29T23:00:00.000Z'
+    });
+
+    assert.equal(metrics.reportUsed, false);
+    assert.equal(addresses.get(ORDER_IDS[1]).status, 'UNAVAILABLE');
+  });
 });

@@ -19,7 +19,14 @@
     "@sap/cds-dk": "^10"
   },
   "overrides": {
-    "axios": "^1.20.0"
+    "axios": "^1.20.0",
+    "body-parser": "^2.4.0",
+    "@sap/cds-dk": {
+      "body-parser": "^2.4.0"
+    },
+    "follow-redirects": "^1.16.3",
+    "node-forge": "^1.4.3",
+    "qs": "^6.17.1"
   },
   "scripts": {
     "build": "cds build --production",

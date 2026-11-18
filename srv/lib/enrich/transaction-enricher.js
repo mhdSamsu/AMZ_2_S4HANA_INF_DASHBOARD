@@ -92,7 +92,7 @@ function createServices() {
     });
 
     const reportConfig = config.spApi.report || {};
-    const reportApi = new OrdersReportApi(client, reportConfig);
+    const reportApi = reportConfig.enabled === false ? null : new OrdersReportApi(client, reportConfig);
 
     return {
       config,
