@@ -186,7 +186,7 @@ export async function listAmazonS4Exceptions(rawParams, options = {}) {
     s4PaymentPostingApi,
     s4DeferredTransactionsApi,
     timezone: configuredTimezone
-  } = await getServices();
+  } = options?.services || (await getServices());
 
   const timeZone = resolveRequestTimezone(
     {

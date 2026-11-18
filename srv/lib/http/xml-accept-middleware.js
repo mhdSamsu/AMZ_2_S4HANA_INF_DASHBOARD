@@ -179,6 +179,9 @@ export function pickRootTag(req) {
   if (path.includes('listFinancialEventGroups')) {
     return 'ListFinancialEventGroupsResponse';
   }
+  if (path.includes('downloadReportExcel')) {
+    return 'DownloadReportExcelResponse';
+  }
   if (path.includes('listTransactions') || path.includes('listTransaction')) {
     return 'ListTransactionsResponse';
   }

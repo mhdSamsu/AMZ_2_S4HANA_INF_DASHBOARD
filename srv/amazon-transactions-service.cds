@@ -581,6 +581,33 @@ service AmazonTransactionsService @(
     mandt                  : String
   ) returns SyncDeferredTransactionsResult;
 
+  type ExcelReportResult {
+    fileName     : String;
+    contentType  : String;
+    reportType   : String;
+    calendarDate : String;
+    recordCount  : Integer;
+    base64       : LargeString;
+  }
+
+  /**
+   * Generates and returns an Excel (.xlsx) report as JSON with Base64 content
+   * for consumption by SAP Integration Suite (CPI) or external clients.
+   *
+   * @param calendarDate Target calendar date YYYY-MM-DD (defaults to configured offset date)
+   * @param reportType Report type: 'ALL' (default, Full Workbook), 'SUMMARY' (KPI metrics only), or 'EXCEPTIONS' (Exception rows only)
+   * @param marketplaceId Amazon Marketplace ID (defaults to ATVPDKIKX0DER)
+   * @param category Optional exception category filter (e.g. ALL, AMOUNT_MISMATCH, MISSING_ORDER, BLOCKED_ORDER, POSTED_IN_1809)
+   * @param timezone Timezone identifier (defaults to America/Los_Angeles)
+   */
+  action downloadReportExcel(
+    calendarDate  : String,
+    reportType    : String,
+    marketplaceId : String,
+    category      : String,
+    timezone      : String
+  ) returns ExcelReportResult;
+
 
   type FinancialEventGroupCurrency {
     CurrencyCode   : String;
