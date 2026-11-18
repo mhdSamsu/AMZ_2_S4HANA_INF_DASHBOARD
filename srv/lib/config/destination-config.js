@@ -104,6 +104,8 @@ export async function loadConfigFromDestination(
       requestTimeoutMs: Number(cfg('SP_API_TIMEOUT_MS', '30000')),
       maxTransactionPages: Number(cfg('SP_API_MAX_TRANSACTION_PAGES', '500')),
       report: {
+        enabled:
+          cfg('SP_API_ENABLE_ORDERS_REPORT', cfg('SP_API_REPORT_ENABLED', 'true')).toLowerCase() !== 'false',
         reportType: cfg(
           'SP_API_ORDERS_REPORT_TYPE',
           'GET_XML_ALL_ORDERS_DATA_BY_LAST_UPDATE_GENERAL'
