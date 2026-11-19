@@ -7,6 +7,8 @@
  */
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
 import cds from '@sap/cds';
 import { listAmazonS4Exceptions } from '../enrich/transaction-enricher.js';
 import { getAmazonSalesOrderKpis } from '../s4/s4-sales-order-kpis.js';
@@ -20,8 +22,20 @@ const require = createRequire(import.meta.url);
 let cachedXLSX = null;
 function getXLSX() {
   if (!cachedXLSX) {
-    const xlsxPath = resolve(process.cwd(), 'app/dashboard/webapp/thirdparty/xlsx.full.min.js');
-    cachedXLSX = require(xlsxPath);
+    // 1. Packaged inside srv/lib/reports/vendor/ as .cjs for production Cloud Foundry containers
+    const bundledPath = fileURLToPath(new URL('./vendor/xlsx.full.min.cjs', import.meta.url));
+    if (existsSync(bundledPath)) {
+      cachedXLSX = require(bundledPath);
+      return cachedXLSX;
+    }
+    // 2. Fallback to local dev path inside app/dashboard/webapp/thirdparty/
+    const localDevPath = resolve(process.cwd(), 'app/dashboard/webapp/thirdparty/xlsx.full.min.js');
+    if (existsSync(localDevPath)) {
+      cachedXLSX = require(localDevPath);
+      return cachedXLSX;
+    }
+    // 3. Fallback to bundled path to produce descriptive require error if missing
+    cachedXLSX = require(bundledPath);
   }
   return cachedXLSX;
 }
